@@ -758,6 +758,8 @@ let acc=0;
 function step(dt){if(UI.mode==='menu'||UI.mode==='home'||UI.mode==='about')return;if(S&&S.stop>0){S.stop--;return}let k=1;if(S&&S.slow>0){S.slow-=dt;k=.25}acc+=Math.min(.05,dt)*k;while(acc>=1/60){tick();acc-=1/60}}
 load(0);home();
 return {step,draw,down,move,up,cancel,inBattle:()=>UI.mode==='play'&&!!S&&!S.over,setHomeBg(img){homeBg=img},setHomeLogo(img){homeLogo=img},
+  // 云存档拉回来后和本地合并：每关星数、肉鸽最佳都取大的，谁换手机都不丢。返回合并后的存档（拿去回传云端）
+  mergeSave(r){if(r&&typeof r==='object'){if(Array.isArray(r.stars))r.stars.forEach((v,i)=>{if((v|0)>(save.stars[i]||0))save.stars[i]=v|0});if((r.rg|0)>(save.rg||0))save.rg=r.rg|0;put()}return save},
   // 调试/自动测试用
   debug:{get S(){return S},get RG(){return RG},rgStart,rgPick,rgOffer,UPG,finish,get UI(){return UI},load,fire,tap,tick,down,LV,TG,targets,bodies,set noSave(v){noSave=v},OX,OY,VK,PMAX}};
 }

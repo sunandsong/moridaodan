@@ -4,6 +4,7 @@ import {
 } from 'cc';
 import { EDITOR } from 'cc/env';
 import { createGame } from './GameCore';
+import { Cloud } from './Cloud';
 
 const { ccclass } = _decorator;
 
@@ -30,6 +31,7 @@ export class Game extends Component {
     private lastPlay: Record<string, number> = {};
     private audio: AudioSource = null!;
     private music: AudioSource | null = null;
+    private upTimer: any = null;
 
     start() {
         const cv = document.createElement('canvas');
@@ -49,10 +51,14 @@ export class Game extends Component {
             },
             storage: {
                 get: (k: string) => sys.localStorage.getItem(k),
-                set: (k: string, v: string) => sys.localStorage.setItem(k, v),
+                set: (k: string, v: string) => { sys.localStorage.setItem(k, v); this.upload(v); },
             },
         });
         this.game.draw();
+        // 云存档：先拉云端那份和本地合并（取大的），再把合并结果传回去。没网就只用本地，下次存档再传
+        if (Cloud.on()) Cloud.call({ action: 'load' })
+            .then((r) => Cloud.call({ action: 'save', save: this.game.mergeSave(r.save) }))
+            .catch((e) => console.warn('[zwll] 云存档同步失败', e));
         // 音效：assets/resources/sfx/ 下的文件，文件名就是 GameCore 里 sfx('名字') 的名字
         this.audio = this.node.addComponent(AudioSource);
         resources.loadDir('sfx', AudioClip, (err, list) => { if (!err) for (const c of list) this.clips[c.name] = c; });
@@ -85,6 +91,13 @@ export class Game extends Component {
 
         // 方便在浏览器控制台里调试
         (globalThis as any).TS = this.game.debug;
+    }
+
+    /** 本地一存档就排一次上传，1.5 秒内连着存只传最后一份 */
+    private upload(v: string) {
+        if (!Cloud.on()) return;
+        clearTimeout(this.upTimer);
+        this.upTimer = setTimeout(() => Cloud.call({ action: 'save', save: JSON.parse(v) }).catch((e) => console.warn('[zwll] 上传存档失败', e)), 1500);
     }
 
     onDestroy() {

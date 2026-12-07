@@ -1,0 +1,9 @@
+{
+  "name": "zwll",
+  "version": "1.0.0",
+  "description": "植物来了后端:存档(和我要上天 wst 并列部署在人生清单环境)",
+  "main": "index.js",
+  "dependencies": {
+    "@cloudbase/node-sdk": "^3.6.0"
+  }
+}

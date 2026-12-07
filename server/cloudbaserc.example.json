@@ -1,0 +1,20 @@
+{
+  "version": "2.0",
+  "envId": "renshengqingdan-d9fc03opf3bac6ba",
+  "functionRoot": "./functions",
+  "functions": [
+    {
+      "name": "zwll",
+      "timeout": 10,
+      "runtime": "Nodejs18.15",
+      "handler": "index.main",
+      "installDependency": true,
+      "memorySize": 256,
+      "envVariables": {
+        "WX_APPID": "<植物来了的 AppID>",
+        "WX_APPSECRET": "<植物来了的 AppSecret,小游戏后台 → 开发管理 → 开发设置>",
+        "JWT_SECRET": "<随机长串:openssl rand -hex 32>"
+      }
+    }
+  ]
+}
