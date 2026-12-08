@@ -1,7 +1,7 @@
 import {
     _decorator, Component, Node, director, Director, Sprite, SpriteFrame, Texture2D,
     ImageAsset, UITransform, input, Input, EventTouch, sys, view, resources, AudioClip, AudioSource,
-    ResolutionPolicy, screen,
+    ResolutionPolicy, screen, Color, Graphics, gfx,
 } from 'cc';
 import { EDITOR } from 'cc/env';
 import { createGame } from './GameCore';
@@ -15,14 +15,22 @@ const H = 960;
 /**
  * 离屏画布的清晰度倍数。每帧都要整张重画再整张传给显卡，开销和 倍数² 成正比：
  * 2 = 1080×1920（约 8MB/帧），1.5 = 810×1440（约 4.7MB/帧，少一半多），1 = 540×960（约 2MB/帧）。
- * 手机上用 0.5（270×480，约 0.5MB/帧）：最省，但画面明显糊；觉得太糊可以改回 1。
+ * 手机上用 1：0.5 太糊了。
  */
-const MOBILE_SCALE = 0.5;
+const MOBILE_SCALE = 1;
 const SCALE = sys.isMobile ? MOBILE_SCALE : 2;
+/** 版本号：显示在首页公司名后面。每次上传微信前改成这次的版本号 */
+const VERSION = '1.0.15';
 /** 背景音乐的音量（0~1） */
 const MUSIC_VOL = 0.35;
 /** 各个音效的音量（0~1），没写的是 1 */
 const VOL: Record<string, number> = { shoot: 0.3, hit: 0.5, splat: 0.6, click: 0.6, launch: 0.7 };
+/** 哪些音效顺带震一下手机（设置里能关）：大爆炸、防线被打重震，普通爆炸中震 */
+const VIB: Record<string, string> = { bigboom: 'heavy', hurt: 'heavy', boom: 'medium' };
+/** 设置（音乐/音效音量 0~1、震动开关）存在本机，不进云存档 */
+const SET_KEY = 'zwll-settings';
+/* eslint-disable @typescript-eslint/no-explicit-any */
+const wxApi = (): any => (globalThis as any).wx;
 
 /**
  * 把 GameCore 画出来的离屏画布显示成一张全屏贴图，并把触摸事件转发给它。
@@ -40,6 +48,38 @@ export class Game extends Component {
     private upTimer: any = null;
     /** 实际画面高度（设计单位）：宽固定 540，高跟着屏幕比例走，长屏手机比 960 高，GameCore 把多出来的高度给天空 */
     private gh = H;
+    /** 战斗背景：GameCore 只画一次，做成原生贴图垫在游戏画面下面 */
+    private bgNode: Node | null = null;
+    /** 汁液图层（背景上的一摊摊汁液）：挂在背景下面，有变化才上传，最多每 3 帧一次 */
+    private splTex: Texture2D | null = null;
+    private splSeen = -1;
+    private splWait = 0;
+    /** 方块、植物的原生精灵：都挂在 bodies 下面，节点循环复用；每张缓存小图对应一个 SpriteFrame */
+    private bodies: Node | null = null;
+    private pool: Sprite[] = [];
+    private frames = new Map<any, SpriteFrame>();
+    private gen = -1;
+    /** 顶栏、底栏：两张小贴图，内容变了才上传（[画布, 贴图, 上次上传的版本]） */
+    private huds: [any, Texture2D, number][] = [];
+    /** 第三步：GameCore 记录器记下的路径用 Graphics（GPU）画；under 物体下面、over 物体上面、scr 最上层 */
+    private gfx: Record<string, Graphics> = {};
+    private dotLayers: Record<string, Node> = {};
+    private dotPools: Record<string, Sprite[]> = {};
+    /** 临时贴图（屏幕上的汁液团）：这一帧/上一帧用到的画布，没人用了就把贴图释放掉 */
+    private tmpNow = new Set<any>();
+    private tmpLast = new Set<any>();
+    private splCv: any = null;
+    private splReg = new gfx.BufferTextureCopy();
+    /** 飘字（跟着世界放大/震动）、连杀字（屏幕坐标）的原生精灵 */
+    private top: Node | null = null;
+    private scr: Node | null = null;
+    private pools: Record<string, Sprite[]> = { top: [], scr: [] };
+    private colors = new Map<string, Color>();
+    private tint = new Color(255, 255, 255, 255);
+    private tmpCol = new Color();
+    private lastDirty = true;
+    private cfg: { music: number; sfx: number; vib: number } = { music: 1, sfx: 1, vib: 1 };
+    private lastVib = 0;
 
     start() {
         // 适配：屏幕比 9:16 细长（手机）就定宽 540，画面高度跟着屏幕走，整屏铺满不变形；
@@ -47,6 +87,8 @@ export class Game extends Component {
         const ws = screen.windowSize, tall = ws.height / ws.width >= H / W;
         view.setDesignResolutionSize(W, H, tall ? ResolutionPolicy.FIXED_WIDTH : ResolutionPolicy.FIXED_HEIGHT);
         this.gh = tall ? Math.max(H, Math.round(view.getVisibleSize().height / 2) * 2) : H;
+
+        try { Object.assign(this.cfg, JSON.parse(sys.localStorage.getItem(SET_KEY) || '{}')); } catch { /* 坏了就用默认 */ }
 
         const cv = document.createElement('canvas');
         cv.width = W * SCALE;
@@ -57,12 +99,25 @@ export class Game extends Component {
             canvas: cv,
             scale: SCALE,
             height: this.gh,
+            version: VERSION,
+            native: true,
+            topBar: this.capsule(),
+            settings: {
+                get: () => this.cfg,
+                set: (c: any) => {
+                    Object.assign(this.cfg, c);
+                    try { sys.localStorage.setItem(SET_KEY, JSON.stringify(this.cfg)); } catch { /* 存不上就算了 */ }
+                    if (this.music) this.music.volume = MUSIC_VOL * this.cfg.music;
+                },
+            },
+            vibrate: (t: string) => this.vibrate(t),
             // 音效：同一个声音 60 毫秒内只响一次，免得一帧里几十只虫子同时死把喇叭炸了
             sfx: (n: string) => {
-                const c = this.clips[n], now = performance.now();
-                if (!c || now - (this.lastPlay[n] || 0) < 60) return;
+                if (VIB[n]) this.vibrate(VIB[n]);
+                const c = this.clips[n], now = performance.now(), v = (VOL[n] ?? 1) * this.cfg.sfx;
+                if (!c || v <= 0 || now - (this.lastPlay[n] || 0) < 60) return;
                 this.lastPlay[n] = now;
-                this.audio.playOneShot(c, VOL[n] ?? 1);
+                this.audio.playOneShot(c, v);
             },
             storage: {
                 get: (k: string) => sys.localStorage.getItem(k),
@@ -81,7 +136,7 @@ export class Game extends Component {
         resources.load('music/battle', AudioClip, (err, clip) => {
             if (err) return;
             const m = this.music = this.node.addComponent(AudioSource);
-            m.clip = clip; m.loop = true; m.volume = MUSIC_VOL;
+            m.clip = clip; m.loop = true; m.volume = MUSIC_VOL * this.cfg.music;
         });
         // 首页背景图：assets/resources/title-screen-background.png
         resources.load('title-screen-background', ImageAsset, (err, img) => { if (!err) this.game.setHomeBg(img.data); });
@@ -98,6 +153,7 @@ export class Game extends Component {
         sp.sizeMode = Sprite.SizeMode.CUSTOM;
         sp.spriteFrame = sf;
         this.node.getComponent(UITransform)!.setContentSize(W, this.gh);
+        this.makeBg();
 
         input.on(Input.EventType.TOUCH_START, this.onDown, this);
         input.on(Input.EventType.TOUCH_MOVE, this.onMove, this);
@@ -106,6 +162,23 @@ export class Game extends Component {
 
         // 方便在浏览器控制台里调试
         (globalThis as any).TS = this.game.debug;
+    }
+
+    /** 微信右上角胶囊菜单的位置换算成设计坐标：顶栏按钮和它上下对齐，右边让开它。不在微信里就用默认 */
+    private capsule() {
+        try {
+            const wx = wxApi(), r = wx?.getMenuButtonBoundingClientRect?.(), ww = wx?.getSystemInfoSync?.().windowWidth;
+            if (r && r.height > 0 && ww > 0) { const k = W / ww; return { y: r.top * k, h: r.height * k, r: r.left * k - 10 }; }
+        } catch { /* 拿不到就用默认 */ }
+        return { y: 12, h: 36, r: W - 12 };
+    }
+
+    /** 震动（设置里关了就不震；100 毫秒内只震一次，连环爆炸别一直嗡嗡响） */
+    private vibrate(type: string) {
+        const wx = wxApi(), now = performance.now();
+        if (!this.cfg.vib || !wx?.vibrateShort || now - this.lastVib < 100) return;
+        this.lastVib = now;
+        wx.vibrateShort({ type, fail: () => { /* 老版本微信不认 type，忽略 */ } });
     }
 
     /** 本地一存档就排一次上传，1.5 秒内连着存只传最后一份 */
@@ -127,8 +200,290 @@ export class Game extends Component {
         // 背景音乐只在战斗中响：首页、选关、结算、三选一界面都停掉，下一场战斗从头放
         const m = this.music;
         if (m) { const on = this.game.inBattle(); if (on && !m.playing) m.play(); else if (!on && m.playing) m.stop(); }
-        this.game.draw();
-        this.tex.uploadData(this.canvasEl);
+        // 画面没变（选关、关于页静止时）就不重画也不上传，原生精灵也不用动
+        if (this.game.draw() === false) return;
+        // 主画布：这一帧或上一帧画了东西（Boss、着火的物体、全屏界面……）才上传；普通关卡大部分时间整张都不用传
+        const dirty = !!this.game.cvDirty();
+        if (dirty || this.lastDirty) this.tex.uploadData(this.canvasEl);
+        this.lastDirty = dirty;
+        // 慢镜头放大：背景（连同汁液图层）绕同一个点放大；方块植物再叠上屏幕震动
+        const c = this.game.cam(), z = c ? c.z : 1, fx = c ? c.x - W / 2 : 0, fy = c ? this.gh / 2 - c.y : 0, k = this.game.shk();
+        this.bgNode?.setScale(z, z);
+        this.bgNode?.setPosition(fx * (1 - z), fy * (1 - z));
+        this.bodies?.setScale(z, z);
+        this.bodies?.setPosition(fx * (1 - z) + z * k.x, fy * (1 - z) - z * k.y);
+        this.top?.setScale(z, z);
+        this.top?.setPosition(fx * (1 - z) + z * k.x, fy * (1 - z) - z * k.y);
+        this.syncSpl();
+        this.syncBodies();
+        this.syncList(this.game.nat2(), this.top!, this.pools.top, this.game.DY);
+        this.syncList(this.game.nat3(), this.scr!, this.pools.scr, 0);
+        const rec = this.game.rec();
+        for (const k in this.gfx) {
+            this.drawRec(this.gfx[k], rec[k].cmds);
+            this.syncDots(rec[k].dots, this.dotLayers[k], this.dotPools[k]);
+        }
+        for (const c of this.tmpLast) if (!this.tmpNow.has(c)) this.dropFrame(c);
+        const t = this.tmpLast; this.tmpLast = this.tmpNow; this.tmpNow = t; t.clear();
+        for (const h of this.huds) if (h[0].v !== h[2]) { h[2] = h[0].v; h[1].uploadData(h[0]); }
+    }
+
+    /** 汁液图层有新内容就重新上传（限速：最多每 3 帧一次，汁液往下流时每帧都在变） */
+    private syncSpl() {
+        const v = this.game.splV();
+        if (v === this.splSeen || --this.splWait > 0) return;
+        this.splSeen = v;
+        this.splWait = 3;
+        const r = this.game.splR();
+        if (!r) return;
+        const x = r[0], y = r[1], w = r[2] - r[0], h = r[3] - r[1];
+        // 改的地方大（换关清空之类）就整张传；平时只把改过的那一小块抠出来传（texSubImage2D）
+        if (w * h > W * H * 0.4) { this.splTex!.uploadData(this.game.spl); return; }
+        let c = this.splCv;
+        if (!c) c = this.splCv = document.createElement('canvas');
+        if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+        const g = c.getContext('2d');
+        g.clearRect(0, 0, w, h);
+        g.drawImage(this.game.spl, x, y, w, h, 0, 0, w, h);
+        const reg = this.splReg;
+        reg.texOffset.x = x; reg.texOffset.y = y; reg.texOffset.z = 0;
+        reg.texExtent.width = w; reg.texExtent.height = h; reg.texExtent.depth = 1;
+        director.root!.device.copyTexImagesToTexture([c], this.splTex!.getGFXTexture()!, [reg]);
+    }
+
+    private dropFrame(c: any) {
+        const sf = this.frames.get(c);
+        if (!sf) return;
+        // 先把还挂着这张图的圆点精灵摘掉，免得渲染时拿到已销毁的贴图
+        for (const k in this.dotPools) for (const sp of this.dotPools[k]) if (sp.spriteFrame === sf) sp.spriteFrame = null;
+        sf.texture?.destroy();
+        sf.destroy();
+        this.frames.delete(c);
+    }
+
+    /** 把这一帧 GameCore 记下的方块、植物摆成原生精灵 */
+    private syncBodies() {
+        if (this.gen !== this.game.sprGen()) { // 换关了，方块缓存图全换了，旧贴图释放掉
+            this.gen = this.game.sprGen();
+            // 先把用过旧贴图的精灵节点整个销毁重建：复用它们会一直显示成黑色剪影（渲染数据还绑着被销毁的贴图）
+            for (const sp of this.pool) sp.node.destroy();
+            this.pool.length = 0;
+            for (const [c, sf] of this.frames) if (!c.__keep) { sf.texture?.destroy(); sf.destroy(); this.frames.delete(c); }
+        }
+        const list = this.game.nat(), dy = this.game.DY, H2 = this.gh / 2;
+        for (let i = 0; i < list.length; i++) {
+            const d = list[i];
+            let sp = this.pool[i];
+            if (!sp) {
+                const n = new Node('Body');
+                n.layer = this.node.layer;
+                this.bodies!.addChild(n);
+                sp = this.pool[i] = n.addComponent(Sprite);
+                sp.sizeMode = Sprite.SizeMode.CUSTOM;
+            }
+            const n = sp.node;
+            n.active = true;
+            sp.spriteFrame = this.frameOf(d.c);
+            n.getComponent(UITransform)!.setContentSize(d.w, d.h);
+            n.setPosition(d.x - W / 2, H2 - (d.y + dy));
+            n.angle = -d.a * 57.29578;
+        }
+        for (let i = list.length; i < this.pool.length; i++) if (this.pool[i].node.active) this.pool[i].node.active = false;
+    }
+
+    /** 精灵列表通用版：d.o = 不透明度（0~1，可选）；dy = 世界坐标要往下挪多少（屏幕坐标的列表传 0） */
+    private syncList(list: any[], parent: Node, pool: Sprite[], dy: number) {
+        const H2 = this.gh / 2;
+        for (let i = 0; i < list.length; i++) {
+            const d = list[i];
+            let sp = pool[i];
+            if (!sp) {
+                const n = new Node('Spr');
+                n.layer = this.node.layer;
+                parent.addChild(n);
+                sp = pool[i] = n.addComponent(Sprite);
+                sp.sizeMode = Sprite.SizeMode.CUSTOM;
+            }
+            const n = sp.node;
+            n.active = true;
+            sp.spriteFrame = this.frameOf(d.c);
+            n.getComponent(UITransform)!.setContentSize(d.w, d.h);
+            n.setPosition(d.x - W / 2, H2 - (d.y + dy));
+            n.angle = -d.a * 57.29578;
+            this.tint.a = Math.round(255 * Math.max(0, Math.min(1, d.o ?? 1)));
+            sp.color = this.tint;
+        }
+        for (let i = list.length; i < pool.length; i++) if (pool[i].node.active) pool[i].node.active = false;
+    }
+
+    /** 圆点精灵：一张白色圆贴图，按颜色染色、按宽高拉伸（坐标已经是屏幕坐标） */
+    private syncDots(list: any[], parent: Node, pool: Sprite[]) {
+        const H2 = this.gh / 2, X = W / 2, dotSf = this.frameOf(this.game.dot);
+        let i = 0;
+        for (; i < list.length; i++) {
+            const d = list[i];
+            let sp = pool[i];
+            if (!sp) {
+                const n = new Node('Dot');
+                n.layer = this.node.layer;
+                parent.addChild(n);
+                sp = pool[i] = n.addComponent(Sprite);
+                sp.sizeMode = Sprite.SizeMode.CUSTOM;
+                sp.trim = false;
+            }
+            const n = sp.node;
+            if (!n.active) n.active = true;
+            const sf = d.t ? this.frameOf(d.t) : dotSf;
+            if (d.t && d.t.__tmp) this.tmpNow.add(d.t);
+            if (sp.spriteFrame !== sf) sp.spriteFrame = sf;
+            n.getComponent(UITransform)!.setContentSize(d.w, d.h);
+            n.setPosition(d.x - X, H2 - d.y);
+            n.angle = -d.a * 57.29578;
+            sp.color = this.color(d.c, d.o);
+        }
+        for (; i < pool.length; i++) if (pool[i].node.active) pool[i].node.active = false;
+    }
+
+    /** 把记录器的路径用 Graphics 画出来（坐标已经是屏幕坐标，含放大和震动） */
+    private drawRec(g: Graphics, cmds: any[]) {
+        g.clear();
+        const H2 = this.gh / 2, X = W / 2;
+        for (const c of cmds) {
+            const p = c.p;
+            for (let i = 0; i < p.length;) {
+                const op = p[i];
+                if (op === 0) { g.moveTo(p[i + 1] - X, H2 - p[i + 2]); i += 3; }
+                else if (op === 1) { g.lineTo(p[i + 1] - X, H2 - p[i + 2]); i += 3; }
+                else if (op === 2) { g.quadraticCurveTo(p[i + 1] - X, H2 - p[i + 2], p[i + 3] - X, H2 - p[i + 4]); i += 5; }
+                else { g.close(); i += 1; }
+            }
+            if (c.f) { g.fillColor = this.color(c.f, c.a); g.fill(); }
+            else {
+                g.lineWidth = c.w;
+                g.lineCap = (c.cap === 'round' ? 1 : c.cap === 'square' ? 2 : 0) as any;
+                g.lineJoin = (c.join === 'round' ? 1 : c.join === 'bevel' ? 0 : 2) as any;
+                g.strokeColor = this.color(c.s, c.a);
+                g.stroke();
+            }
+        }
+    }
+
+    /** CSS 颜色（#rgb / #rrggbb / rgb() / rgba()）× 透明度 → Color，按字符串缓存 */
+    private color(css: string, alpha: number): Color {
+        let base = this.colors.get(css);
+        if (!base) {
+            base = new Color(0, 0, 0, 255);
+            if (css[0] === '#') {
+                const h = css.length === 4 ? css.slice(1).split('').map((x) => x + x).join('') : css.slice(1, 7);
+                const n = parseInt(h, 16);
+                base.set(n >> 16, (n >> 8) & 255, n & 255, 255);
+            } else {
+                const v = css.slice(css.indexOf('(') + 1, css.indexOf(')')).split(',').map(Number);
+                base.set(v[0] | 0, v[1] | 0, v[2] | 0, Math.round(255 * (v.length > 3 ? v[3] : 1)));
+            }
+            this.colors.set(css, base);
+        }
+        // Graphics 的 fillColor/strokeColor 会把值拷走，所以这里复用同一个临时对象
+        return this.tmpCol.set(base.r, base.g, base.b, Math.round(base.a * Math.max(0, Math.min(1, alpha))));
+    }
+
+    private frameOf(c: any): SpriteFrame {
+        let sf = this.frames.get(c);
+        if (!sf) {
+            const t = new Texture2D();
+            t.image = new ImageAsset(c);
+            sf = new SpriteFrame();
+            sf.packable = false;
+            sf.texture = t;
+            this.frames.set(c, sf);
+        }
+        return sf;
+    }
+
+    /** 战斗背景做成一张原生贴图，插在游戏画面节点下面一层 */
+    private makeBg() {
+        const t = new Texture2D();
+        t.image = new ImageAsset(this.game.bg);
+        const sf = new SpriteFrame();
+        sf.texture = t;
+        const n = this.bgNode = new Node('Background');
+        n.layer = this.node.layer;
+        this.node.parent!.insertChild(n, this.node.getSiblingIndex());
+        n.setPosition(this.node.position);
+        const sp = n.addComponent(Sprite);
+        sp.sizeMode = Sprite.SizeMode.CUSTOM;
+        sp.spriteFrame = sf;
+        n.getComponent(UITransform)!.setContentSize(W, this.gh);
+
+        // 汁液图层：盖在背景上（跟着背景一起放大），世界坐标 540x960 贴着屏幕底边，85% 不透明
+        const st = this.splTex = new Texture2D();
+        st.image = new ImageAsset(this.game.spl);
+        const ssf = new SpriteFrame();
+        ssf.packable = false;
+        ssf.texture = st;
+        const sn = new Node('Splats');
+        sn.layer = this.node.layer;
+        n.addChild(sn);
+        sn.setPosition(0, -this.game.DY / 2);
+        const ssp = sn.addComponent(Sprite);
+        ssp.sizeMode = Sprite.SizeMode.CUSTOM;
+        ssp.spriteFrame = ssf;
+        ssp.color = new Color(255, 255, 255, 217);
+        sn.getComponent(UITransform)!.setContentSize(W, H);
+
+        const layer = (name: string, withTransform = false) => {
+            const ln = new Node(name);
+            ln.layer = this.node.layer;
+            this.node.parent!.insertChild(ln, this.node.getSiblingIndex());
+            ln.setPosition(this.node.position);
+            ln.addComponent(UITransform);
+            return ln;
+        };
+        // 每个 Graphics 图层上面紧跟一层圆点精灵（粒子、弹道点之类的整圆不走 Graphics，同一张贴图能合批）
+        const gfx = (name: string) => {
+            const k = name.slice(3).toLowerCase();
+            const g = layer(name).addComponent(Graphics);
+            this.gfx[k] = g;
+            this.dotLayers[k] = layer('Dots' + name.slice(3));
+            this.dotPools[k] = [];
+            return g;
+        };
+        // 物体下面的 GPU 图层：飞虫翅膀、绳子、藤蔓
+        gfx('GfxUnder');
+
+        // 方块、植物：在背景之上、游戏画布之下
+        const bd = this.bodies = new Node('Bodies');
+        bd.layer = this.node.layer;
+        this.node.parent!.insertChild(bd, this.node.getSiblingIndex());
+        bd.setPosition(this.node.position);
+        bd.addComponent(UITransform);
+        // 物体上面的 GPU 图层：粒子、弹道点、灰尘、拖尾、炮台的小灯；再上面是飘字
+        gfx('GfxOver');
+        this.top = layer('Floats', true);
+
+        // 顶栏、底栏：在方块植物之上、游戏画布之下（结算/选关的遮罩、设置面板照样能盖住它们）
+        const hud = (name: string, c: any, y: number, h: number) => {
+            const t = new Texture2D();
+            t.image = new ImageAsset(c);
+            const f = new SpriteFrame();
+            f.packable = false;
+            f.texture = t;
+            const hn = new Node(name);
+            hn.layer = this.node.layer;
+            this.node.parent!.insertChild(hn, this.node.getSiblingIndex());
+            hn.setPosition(this.node.position.x, this.node.position.y + y);
+            const hs = hn.addComponent(Sprite);
+            hs.sizeMode = Sprite.SizeMode.CUSTOM;
+            hs.spriteFrame = f;
+            hn.getComponent(UITransform)!.setContentSize(W, h);
+            this.huds.push([c, t, -1]);
+        };
+        const ht = this.game.hudTop, hb = this.game.hudBot, th = ht.height / SCALE, bh = hb.height / SCALE;
+        hud('HudTop', ht, this.gh / 2 - th / 2, th);
+        hud('HudBottom', hb, -this.gh / 2 + bh / 2, bh);
+        // 最上层 GPU 图层：屏幕闪白、糊在镜头上的汁液；再上面是连杀字
+        gfx('GfxScr');
+        this.scr = layer('ScreenText');
     }
 
     /** Cocos 的界面坐标原点在左下，GameCore 用的是左上，这里换算一下 */
