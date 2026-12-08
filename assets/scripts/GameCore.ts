@@ -8,6 +8,10 @@ export function createGame(host){
 const {Engine,Bodies,Body,Composite,Events,Constraint,Query}=Matter;
 const W=540,H=960,G=880,OX=110,OY=782,PMAX=105,VK=.2,DT=1000/60,GR=.001*DT*DT,KD=8,THR=1.2,TX=222,TY=G+35,TS=44;
 const cv=host.canvas,ctx=cv.getContext('2d'),SCL=host.scale||2;let UI={mode:'menu'};
+// 长屏手机：画面宽 540、高 SH（≥960）。关卡世界还是 540x960，贴着屏幕底边画（往下挪 DY），顶上多出来的是天空。
+// WT() = 世界坐标（地面、发射器、弹药栏）；ST(oy) = 屏幕坐标（顶部按钮/血条/提示用 0，全屏界面用 DY/2 居中）
+const SH=Math.max(H,host.height||H),DY=SH-H;let UOY=0;
+const WT=()=>{UOY=DY;C.setTransform(SCL,0,0,SCL,0,SCL*DY)},ST=(oy=0)=>{UOY=oy;C.setTransform(SCL,0,0,SCL,0,SCL*oy)};
 // 材质：burn=每帧烧掉多少血（没有就是烧不着）；arm 是重甲，能挡住爆炸冲击波；wt 是吊着的配重，打不坏
 const MAT={bis:{hp:55,den:.001,c:'#d59a55',d:'#7a4a1e',burn:.22},ice:{hp:22,den:.0008,c:'#f6d873',d:'#9a7a2a',burn:.3},cho:{hp:150,den:.002,c:'#bcc2cc',d:'#5a606c'},tnt:{hp:10,den:.001,c:'#f04f4f',d:'#7a1414',burn:.5},
   arm:{hp:180,den:.003,c:'#3c4656',d:'#232a36'},oil:{hp:12,den:.001,c:'#e0602a',d:'#5a1d0c',burn:.4},wt:{hp:1e9,den:.012,c:'#4a4f5a',d:'#17110f'}};
@@ -357,15 +361,15 @@ function rgOffer(){const r=rgRnd(RG.seed+RG.stage*104729+1),pool=UPG.filter(u=>!
 // 每过两波自动补给 1 枚火箭弹，跟上尸潮变多的速度
 function rgPick(u){u.f(RG);RG.got[u.id]=1;if(RG.stage%2===0&&RG.deck.length<9)RG.deck.push('sugar');RG.stage++;rgLoad()}
 
-// ---------- 输入（由 Cocos 组件转发，坐标是 540x960 设计坐标，原点在左上） ----------
+// ---------- 输入（由 Cocos 组件转发，坐标是 540xSH 屏幕坐标，原点在左上；按钮按屏幕坐标判定，其余换成世界坐标） ----------
 function pull(){const d=S.drag;if(!d)return null;let dx=d.x-d.sx,dy=d.y-d.sy;const l=Math.hypot(dx,dy);if(l>PMAX){dx*=PMAX/l;dy*=PMAX/l}
   const r=AM[S.ammo[S.sel]||S.ammo[0]].r;if(OY+dy>G-r-2)dy=G-r-2-OY;return {dx,dy,l:Math.hypot(dx,dy)}}
-function down(x,y){if(uiTap(x,y))return;if(!S||S.over||UI.mode!=='play')return;
+function down(x,y){if(uiTap(x,y))return;y-=DY;if(!S||S.over||UI.mode!=='play')return;
   // 底部弹药栏：瞄准阶段点一下就换成那枚导弹
   if(S.gun){S.gun.hold={x,y};return}
   if(S.state==='aim'&&y>G+8&&y<G+64&&x>TX-TS/2){const i=Math.round((x-TX)/tsp());if(i>=0&&i<S.ammo.length)S.sel=i;return}
   if(S.state==='aim'&&S.ammo.length)S.drag={sx:x,sy:y,x,y};else if(S.state==='fly')tap(x,y)}
-function move(x,y){if(S&&S.gun&&S.gun.hold)S.gun.hold={x,y};if(S&&S.drag){S.drag.x=x;S.drag.y=y}}
+function move(x,y){y-=DY;if(S&&S.gun&&S.gun.hold)S.gun.hold={x,y};if(S&&S.drag){S.drag.x=x;S.drag.y=y}}
 function up(){if(S&&S.gun)S.gun.hold=null;if(!S||!S.drag)return;const p=pull();S.drag=null;if(p&&p.l>14)fire(-p.dx*VK,-p.dy*VK)}
 function cancel(){if(S){S.drag=null;if(S.gun)S.gun.hold=null}}
 
@@ -389,6 +393,12 @@ let HALO=false;
 function cfill(col){const live=C===ctx||HALO;if(live){C.lineJoin='round';C.strokeStyle=LITE;C.lineWidth=6.5;C.stroke()}C.fillStyle=col;C.fill();C.save();C.translate(BO*37,BO*23);C.globalAlpha=live?.45:1;C.fillStyle=PG;C.fill();C.restore()}
 function ink(fill,lw=2.6){if(fill)cfill(fill);C.lineJoin=C.lineCap='round';C.strokeStyle=INK;C.lineWidth=lw;C.stroke();C.save();C.translate(BO*37,BO*23);C.strokeStyle=PG;C.globalAlpha=C===ctx||HALO?.3:.55;C.lineWidth=lw+.6;C.stroke();C.restore()}
 const bg=document.createElement('canvas');bg.width=W*2;bg.height=H*2;
+// 长屏顶上延伸的天空：取背景图最上面一条的平均色，往上渐暗；再在背景图顶上盖一段同色渐变，把接缝抹掉
+let SKYX=null,SKYF=null;
+function skyInit(){let c=[50,33,36];try{const d=bg.getContext('2d').getImageData(0,0,bg.width,6).data;let r=0,g=0,b=0,n=0;for(let i=0;i<d.length;i+=16){r+=d[i];g+=d[i+1];b+=d[i+2];n++}if(n)c=[r/n|0,g/n|0,b/n|0]}catch(e){}
+  const top=`rgb(${c})`,dark=`rgb(${c.map(v=>v*.45|0)})`;
+  SKYX=ctx.createLinearGradient(0,-DY,0,0);SKYX.addColorStop(0,dark);SKYX.addColorStop(1,top);
+  SKYF=ctx.createLinearGradient(0,0,0,140);SKYF.addColorStop(0,top);SKYF.addColorStop(1,`rgba(${c},0)`)}
 (()=>{C=bg.getContext('2d');C.scale(2,2);C.fillStyle=PAPER;C.fillRect(0,0,W,H);const q=jr(3),R=()=>q()+.5;
   const st=[[0,[30,9,18]],[.4,[112,22,28]],[.74,[206,84,34]],[1,[246,178,70]]];
   const sky=y=>{const t=Math.max(0,Math.min(.999,y/G));let i=0;while(st[i+1][0]<t)i++;const a=st[i],b=st[i+1],k=(t-a[0])/(b[0]-a[0]);return a[1].map((v,j)=>v+(b[1][j]-v)*k|0)};
@@ -619,9 +629,9 @@ function drawBody(b){const g=b.g,p=b.position;C.save();C.translate(p.x,p.y);C.ro
   C.restore();if(g.kind==='shot')g.hit?drawShot(g.type,p.x,p.y,b.angle,g.r):drawShot(g.type,p.x,p.y,Math.atan2(b.velocity.y,b.velocity.x),g.r,1)}
 function star(x,y,R,ph){C.beginPath();for(let i=0;i<20;i++){const a=i*.3142+ph,d=i%2?R*.62:R;C.lineTo(x+Math.cos(a)*d,y+Math.sin(a)*d)}C.closePath()}
 function drawWorld(){BO=(performance.now()/170|0)%3;C=ctx;const T=performance.now()/1000;
-  C.setTransform(SCL,0,0,SCL,0,0);
+  WT();
   if(S&&S.zoom){S.zk+=((S.slow>0?1:0)-S.zk)*.12;if(S.zk>.004){const z=1+.32*S.zk;C.translate(S.zoom.x,S.zoom.y);C.scale(z,z);C.translate(-S.zoom.x,-S.zoom.y)}}
-  C.drawImage(bg,0,0,W,H);if(!S)return;
+  C.drawImage(bg,0,0,W,H);if(DY>0){if(!SKYX)skyInit();C.fillStyle=SKYX;C.fillRect(-20,-DY-20,W+40,DY+20);C.fillStyle=SKYF;C.fillRect(-20,0,W+40,140)}if(!S)return;
   // 汁液往下流：每帧把流过的一小段画进汁液图层（留下痕迹），越流越慢，流到地面摊成水洼
   for(let i=S.drips.length-1;i>=0;i--){const d=S.drips[i],y0=d.y;d.y+=d.v;d.x+=Math.sin(d.y*.07+d.ph)*.12;d.left-=d.v;d.v*=.988;
     sg.globalAlpha=.72;sg.strokeStyle=sg.fillStyle=d.col;sg.lineCap='butt';sg.lineWidth=d.w;sg.beginPath();sg.moveTo(d.x,y0);sg.lineTo(d.x,d.y);sg.stroke();
@@ -672,7 +682,7 @@ function drawWorld(){BO=(performance.now()/170|0)%3;C=ctx;const T=performance.no
   poly([[-20-kx,-15],[14-kx,-16],[18-kx,-11],[-20-kx,-10]],72,.4);ink('#e6ebf1',1.6);
   for(const yy of [-4.5,4.5]){dot(35-kx,yy,3.3,INK);dot(35-kx,yy,1.5+chg*1.3,chg>.13?'#d8fbff':CY)}
   C.restore();dot(OX+4,OY+2,3,INK);dot(OX+4,OY+2,1.5,CY);
-  if(p&&p.l>14){let x=sx,y=sy,vx=-p.dx*VK,vy=-p.dy*VK;for(let i=1;i<=42;i++){vy+=GR;x+=vx;y+=vy;if(y>G)break;if(i%3===0){dot(x,y,3.6-i*.04,INK);dot(x,y,2.4-i*.03,LITE)}}}
+  if(p&&p.l>14){let x=sx,y=sy,vx=-p.dx*VK,vy=-p.dy*VK;for(let i=1;i<=42;i++){vy+=GR;x+=vx;y+=vy;if(y>G)break;if(i%2===0){const a=1-i/60;C.globalAlpha=a;dot(x,y,5.2,INK);dot(x,y,3.6,'#ffe14a');C.globalAlpha=1}}}
   for(let i=S.fx.length-1;i>=0;i--){const f=S.fx[i];f.life-=1/60;if(f.life<=0){S.fx.splice(i,1);continue}
     if(f.sp){f.x+=f.vx;f.y+=f.vy;f.vy+=.3;C.globalAlpha=Math.min(1,f.life*4);C.beginPath();C.moveTo(f.x,f.y);C.lineTo(f.x-f.vx*1.6,f.y-f.vy*1.6);C.strokeStyle=f.col;C.lineWidth=2;C.lineCap='round';C.stroke();C.globalAlpha=1}
     else if(f.go){f.x+=f.vx;f.y+=f.vy;f.vy+=.38;if(f.y>G-2||f.life<.05){splat(f.x,Math.min(f.y,G+4+f.r),f.r*1.6,f.col);f.life=0}else{C.beginPath();C.ellipse(f.x,f.y,f.r,f.r*(1+Math.min(.8,Math.abs(f.vy)*.06)),0,0,7);C.fillStyle=f.col;C.fill();C.strokeStyle=INK;C.lineWidth=1.3;C.stroke()}}
@@ -682,19 +692,20 @@ function drawWorld(){BO=(performance.now()/170|0)%3;C=ctx;const T=performance.no
       else{const k=1-f.life/.35,R=f.R*(.45+.55*k);C.globalAlpha=Math.min(1,f.life*5);star(f.x,f.y,R,f.x);ink(f.ice?'#ffffff':'#f2d23a',2.8);star(f.x,f.y,R*.6,f.x+.3);ink(f.ice?'#bfe9f7':'#e0602a',2.2);star(f.x,f.y,R*.28,f.x+.6);ink(f.ice?'#4a8ee0':'#b3261e',1.8);C.globalAlpha=1}}
     else if(f.txt){f.y-=.6;C.globalAlpha=Math.min(1,f.life*2);C.font='700 '+(f.sz||26)+'px '+FONT;C.textAlign='center';C.lineJoin='round';C.lineWidth=6;C.strokeStyle=INK;C.strokeText(f.txt,f.x,f.y);C.fillStyle=f.c||'#f2d23a';C.fillText(f.txt,f.x,f.y);C.globalAlpha=1}
     else{f.x+=f.vx;f.y+=f.vy;if(!f.sm)f.vy+=.2;C.globalAlpha=Math.min(1,f.life*2)*(f.sm?.75:1);C.beginPath();C.arc(f.x,f.y,f.r,0,7);C.fillStyle=f.col;C.fill();C.strokeStyle=INK;C.lineWidth=1.3;C.stroke();C.globalAlpha=1}}
-  C.setTransform(SCL,0,0,SCL,0,0);
-  if(S.flash>0){C.fillStyle=`rgba(255,244,220,${Math.min(.7,S.flash*7)})`;C.fillRect(0,0,W,H);S.flash-=1/60}
+  WT();
+  if(S.flash>0){C.fillStyle=`rgba(255,244,220,${Math.min(.7,S.flash*7)})`;C.fillRect(0,-DY,W,SH);S.flash-=1/60}
   // 弹药栏：瞄准时点一下换弹
   if(S.ammo.length){wrect(TX-27,G+9,(S.ammo.length-1)*tsp()+54,54,81);ink('#3a2a24',2.2);
     S.ammo.forEach((t,i)=>{const x=TX+i*tsp();if(i===S.sel&&S.state==='aim'){wrect(x-18,G+13,36,46,82,.6);ink('#f2d23a',2)}drawShot(t,x,TY+3,-1.571,AM[t].r*.95)})}
-  const wk=S.gun&&S.gun.bs;if(S.boss||wk){const f=wk?Math.max(0,wk.hp)/WK.hp:S.boss.cores.reduce((a,c)=>a+(c.g.gone?0:Math.max(0,c.g.hp)),0)/(3*S.boss.hp);wrect(W/2-150,92,300,16,84,.6);ink('#2a1444',2.2);if(f>0){wrect(W/2-147,95,294*f,10,85,.4);C.fillStyle='#ff3b6a';C.fill()}label(wk?WK.n:BTIER[S.boss.tier].n,W/2,130,16,LITE,4)}
+  ST();const wk=S.gun&&S.gun.bs;if(S.boss||wk){const f=wk?Math.max(0,wk.hp)/WK.hp:S.boss.cores.reduce((a,c)=>a+(c.g.gone?0:Math.max(0,c.g.hp)),0)/(3*S.boss.hp);wrect(W/2-150,92,300,16,84,.6);ink('#2a1444',2.2);if(f>0){wrect(W/2-147,95,294*f,10,85,.4);C.fillStyle='#ff3b6a';C.fill()}label(wk?WK.n:BTIER[S.boss.tier].n,W/2,130,16,LITE,4)}
   let tip='';if(S.gun)tip=wk?(wk.x<=WK.x1+60&&wk.t<240&&wk.hp>0?'打它肚子下面发光的囊！别让它走到炮台':''):S.gun.fc<25?'按住屏幕连发扫射，别让虫群冲到炮台！':'';
   else if(S.state==='aim'&&S.ammo.length){const a=AM[S.ammo[S.sel]||S.ammo[0]];tip=S.boss&&S.boss.turn===0?'打爆三个发光的弱点囊！合上的打不动，别进触手的圈':a.tip}
   else if(S.state==='fly'&&S.cur&&!S.cur.g.gone&&!S.cur.g.used&&!S.cur.g.hit&&(S.cur.g.type==='chili'||S.cur.g.type==='guided'))tip=S.cur.g.type==='chili'?'现在点屏幕分裂！':'点一下你想打的位置！';
   if(tip&&!S.over&&UI.mode==='play'){C.font='700 16px '+FONT;C.textAlign='center';const w=C.measureText(tip).width+30;wrect(W/2-w/2,50,w,32,5);ink(PAPER);C.fillStyle=INK;C.fillText(tip,W/2,72)}
-  if(UI.mode!=='home'&&UI.mode!=='about'){C.font='700 16px '+FONT;C.textAlign='left';C.fillStyle=LITE;C.fillText(S.gun?'虫群 '+(S.gun.left+targets().length):'植物 '+targets().length,14,G+34);C.fillText(S.rogue?'防线 '+RG.hp:S.gun?'防线 '+Math.max(0,S.gun.hp)+'   得分 '+S.score:'得分 '+S.score,14,G+58);}
-  if(S.comboT>0&&S.kills>=3){S.comboT-=1/60;const z=1+Math.max(0,S.comboT-1.4)*2.5;C.save();C.translate(W-18,128);C.scale(z,z);C.rotate(-.08);C.font='700 34px '+FONT;C.textAlign='right';C.lineJoin='round';C.lineWidth=7;C.strokeStyle=INK;C.globalAlpha=Math.min(1,S.comboT*2);C.strokeText('×'+S.kills+' 连杀',0,0);C.fillStyle='#ff3b2e';C.fillText('×'+S.kills+' 连杀',0,0);C.restore()}
+  WT();if(UI.mode!=='home'&&UI.mode!=='about'){C.font='700 16px '+FONT;C.textAlign='left';C.fillStyle=LITE;C.fillText(S.gun?'虫群 '+(S.gun.left+targets().length):'植物 '+targets().length,14,G+34);C.fillText(S.rogue?'防线 '+RG.hp:S.gun?'防线 '+Math.max(0,S.gun.hp)+'   得分 '+S.score:'得分 '+S.score,14,G+58);}
+  ST();if(S.comboT>0&&S.kills>=3){S.comboT-=1/60;const z=1+Math.max(0,S.comboT-1.4)*2.5;C.save();C.translate(W-18,128);C.scale(z,z);C.rotate(-.08);C.font='700 34px '+FONT;C.textAlign='right';C.lineJoin='round';C.lineWidth=7;C.strokeStyle=INK;C.globalAlpha=Math.min(1,S.comboT*2);C.strokeText('×'+S.kills+' 连杀',0,0);C.fillStyle='#ff3b2e';C.fillText('×'+S.kills+' 连杀',0,0);C.restore()}
   // 飞向镜头的汁液团
+  WT();
   for(let i=S.fly.length-1;i>=0;i--){const f=S.fly[i];f.t+=1/26;if(f.t>=1){S.fly.splice(i,1);mkLens(f.tx,f.ty,f.R,f.col);S.shake=Math.max(S.shake||0,.12);continue}
     const k=f.t*f.t,x=f.x+(f.tx-f.x)*f.t,y=f.y+(f.ty-f.y)*f.t-Math.sin(f.t*3.14)*46,r=5+(f.R*.8-5)*k,so=(1-k)*30;
     dot(x+so,y+so*1.3,r,'rgba(0,0,0,.22)');dot(x,y,r,f.col);C.beginPath();C.arc(x,y,r,0,7);C.strokeStyle=shade(f.col,.58);C.lineWidth=2+k*2;C.stroke();dot(x-r*.3,y-r*.35,r*.22,'rgba(255,255,255,.6)')}
@@ -711,39 +722,41 @@ function drawWorld(){BO=(performance.now()/170|0)%3;C=ctx;const T=performance.no
 // ---------- 界面（原来是网页按钮，这里全部画在画布上并自己做点击判定） ----------
 let BTN=[],homeBg=null,homeLogo=null;
 function label(txt,x,y,size,col,stroke){C.font='700 '+size+'px '+FONT;C.textAlign='center';if(stroke){C.lineJoin='round';C.lineWidth=stroke;C.strokeStyle=INK;C.strokeText(txt,x,y)}C.fillStyle=col;C.fillText(txt,x,y)}
-function btn(x,y,w,h,txt,fill,fn,col){BTN.push({x,y,w,h,fn});wrect(x+3,y+4,w,h,x+y);C.fillStyle=INK;C.fill();wrect(x,y,w,h,x+y);ink(fill);label(txt,x+w/2,y+h/2+6,17,col||INK)}
-function dim(a){C.fillStyle='rgba(24,8,10,'+a+')';C.fillRect(0,0,W,H)}
-function drawUI(){C=ctx;C.setTransform(SCL,0,0,SCL,0,0);BTN=[];
+function btn(x,y,w,h,txt,fill,fn,col){BTN.push({x,y,w,h,fn,oy:UOY});wrect(x+3,y+4,w,h,x+y);C.fillStyle=INK;C.fill();wrect(x,y,w,h,x+y);ink(fill);label(txt,x+w/2,y+h/2+6,17,col||INK)}
+function dim(a){C.fillStyle='rgba(24,8,10,'+a+')';C.fillRect(-20,-SH,W+40,SH*3)}
+// 首页背景图铺满整屏：等比放大到盖住 540xSH，左右多出来的裁掉
+function cover(img){ST();const k=Math.max(W/img.width,SH/img.height),w=img.width*k,h=img.height*k;C.drawImage(img,(W-w)/2,(SH-h)/2,w,h)}
+function drawUI(){C=ctx;ST();BTN=[];const CY=DY/2;
   if(S&&UI.mode!=='menu'&&UI.mode!=='home'&&UI.mode!=='about'){btn(12,12,70,36,S.rogue?'退出':'关卡',PAPER,S.rogue?home:menu);if(S.rogue)label((S.boss?'Boss · ':'')+'第 '+RG.stage+' 波 · '+(RG.score+S.score)+' 分',W/2,38,21,LITE,5);else{btn(W-82,12,70,36,'重来',PAPER,()=>load(S.lv));label((S.lv+1)+' · '+LV[S.lv].name,W/2,38,21,LITE,5)}}
   // 首页：背景图由 Game.ts 加载后通过 setHomeBg 传进来；图还没到（或加载失败）就用停住的第一关场景垫底
-  if(UI.mode==='home'){homeBg?C.drawImage(homeBg,0,0,W,H):dim(.5);BTN=[];const T=performance.now()/1000,open=save.stars.filter(s=>s>0).length,stars=save.stars.reduce((a,v)=>a+(v||0),0);
+  if(UI.mode==='home'){homeBg?cover(homeBg):dim(.5);ST(CY);BTN=[];const T=performance.now()/1000,open=save.stars.filter(s=>s>0).length,stars=save.stars.reduce((a,v)=>a+(v||0),0);
     if(homeLogo){const lw=470,lh=lw*homeLogo.height/homeLogo.width,z=1+Math.sin(T*2)*.012;C.save();C.translate(W/2,268);C.rotate(-.035+Math.sin(T*1.5)*.01);C.scale(z,z);C.shadowColor='rgba(0,0,0,.55)';C.shadowBlur=22*SCL;C.shadowOffsetY=8*SCL;C.drawImage(homeLogo,-lw/2,-lh/2,lw,lh);C.restore()}
     else {C.save();C.translate(W/2,310);C.rotate(-.04+Math.sin(T*1.5)*.012);label('植物来了',0,0,84,'#e0602a',14);C.restore()}
     label('外星植物入侵 · 守住最后一道防线',W/2,homeLogo?376:362,18,LITE,5);
     btn(W/2-150,450,300,64,'开始游戏','#c22a2a',menu,LITE);
     btn(W/2-150,534,300,56,'关于我们',PAPER,()=>{UI={mode:'about'}});
     label('已通关 '+open+' / '+LV.length+'    ★ '+stars+(save.rg?'    肉鸽最佳 第 '+save.rg+' 波':''),W/2,628,15,'#f2d23a',4);
-    label(CORP,W/2,940,14,LITE,4)}
-  else if(UI.mode==='about'){homeBg?C.drawImage(homeBg,0,0,W,H):0;dim(.6);BTN=[];wrect(40,150,W-80,660,90);ink(PAPER,3);label('关于我们',W/2,212,34,'#b3261e');
+    label(CORP,W/2,940+CY,14,LITE,4)}
+  else if(UI.mode==='about'){homeBg?cover(homeBg):0;dim(.6);ST(CY);BTN=[];wrect(40,150,W-80,660,90);ink(PAPER,3);label('关于我们',W/2,212,34,'#b3261e');
     ABOUT.forEach((t,i)=>label(t,W/2,268+i*27,i===0?20:16,i===0||t===EMAIL?'#b3261e':INK));
     btn(W/2-170,730,160,52,UI.copied?'已复制':'复制邮箱','#77787f',()=>{try{navigator.clipboard.writeText(EMAIL);UI.copied=1}catch(e){}},LITE);btn(W/2+10,730,160,52,'返回','#c22a2a',home,LITE)}
-  else if(UI.mode==='menu'){dim(.9);BTN=[];btn(12,12,70,36,'首页',PAPER,home);label('植物来了',W/2,118,44,'#e0602a',8);label('第 1 关按住连发 · 其余关卡拖拽发射 · 点弹药栏换弹',W/2,156,15,LITE);
+  else if(UI.mode==='menu'){dim(.9);BTN=[];btn(12,12,70,36,'首页',PAPER,home);ST(CY);label('植物来了',W/2,118,44,'#e0602a',8);label('第 1 关按住连发 · 其余关卡拖拽发射 · 点弹药栏换弹',W/2,156,15,LITE);
     const open=save.stars.filter(s=>s>0).length,bw=118,bh=60,gap=7,x0=(W-bw*4-gap*3)/2,y0=176;
     LV.forEach((l,i)=>{const x=x0+(i%4)*(bw+gap),y=y0+(i>>2)*(bh+gap),lock=i>open,st=save.stars[i]||0;
       wrect(x+3,y+4,bw,bh,i+40);C.fillStyle=INK;C.fill();wrect(x,y,bw,bh,i+40);ink(lock?(l.boss?'#5a2630':'#3a2626'):l.boss?'#f0a8b8':PAPER);
       label(l.boss?'BOSS':String(i+1),x+bw/2,y+21,l.boss?16:18,lock?'#8a7070':l.boss?'#b3261e':INK);label(l.name,x+bw/2,y+37,12,lock?'#8a7070':INK);
       label(lock?'未解锁':'★'.repeat(st)+'☆'.repeat(3-st),x+bw/2,y+53,12,lock?'#8a7070':'#b3261e');
-      if(!lock)BTN.push({x,y,w:bw,h:bh,fn:()=>load(i)})});
+      if(!lock)BTN.push({x,y,w:bw,h:bh,fn:()=>load(i),oy:UOY})});
     btn(W/2-160,724,320,60,'肉鸽突袭 · 无尽虫潮','#c22a2a',rgStart,LITE);label('每波打完三选一强化，每 10 波一个 Boss',W/2,810,14,LITE);if(save.rg)label('最佳纪录：第 '+save.rg+' 波',W/2,832,15,'#f2d23a')}
-  else if(UI.mode==='pick'){UI.t+=1/60;dim(Math.min(.86,UI.t*2.2));BTN=[];if(UI.t<.5)return;
+  else if(UI.mode==='pick'){UI.t+=1/60;dim(Math.min(.86,UI.t*2.2));ST(CY);BTN=[];if(UI.t<.5)return;
     label(UI.left?'被突破 '+UI.left+' 株':'完美清场！耐久 +3',W/2,196,42,UI.left?'#e0602a':'#f2d23a',8);
     label('防线耐久 '+RG.hp+(UI.left?'（-'+UI.left+'）':'')+'    总分 '+RG.score,W/2,240,17,LITE);label('第 '+RG.stage+' 波结束 · 选一个强化',W/2,290,20,LITE,5);
-    UI.cards.forEach((u,i)=>{const x=50,y=318+i*128,w=W-100,h=108,cx=x+w/2+(u.ammo?24:0);BTN.push({x,y,w,h,fn:()=>rgPick(u)});wrect(x+3,y+4,w,h,i+50);C.fillStyle=INK;C.fill();wrect(x,y,w,h,i+50);ink(u.ammo?'#cfdfe6':PAPER);
+    UI.cards.forEach((u,i)=>{const x=50,y=318+i*128,w=W-100,h=108,cx=x+w/2+(u.ammo?24:0);BTN.push({x,y,w,h,fn:()=>rgPick(u),oy:UOY});wrect(x+3,y+4,w,h,i+50);C.fillStyle=INK;C.fill();wrect(x,y,w,h,i+50);ink(u.ammo?'#cfdfe6':PAPER);
       if(u.ammo)drawShot(u.ammo,x+40,y+h/2,-1.571,15);label(u.n,cx,y+46,25,INK);label(u.d,cx,y+80,13,'#4a3a30')})}
-  else if(UI.mode==='rgover'){UI.t+=1/60;dim(Math.min(.9,UI.t*2.2));BTN=[];if(UI.t<.5)return;
+  else if(UI.mode==='rgover'){UI.t+=1/60;dim(Math.min(.9,UI.t*2.2));ST(CY);BTN=[];if(UI.t<.5)return;
     label('防线失守',W/2,360,50,'#e0602a',8);label('坚持到第 '+RG.stage+' 波    总分 '+RG.score,W/2,418,19,LITE);label('最佳纪录：第 '+(save.rg||0)+' 波',W/2,450,16,'#f2d23a');
     btn(W/2-170,494,160,52,'返回','#77787f',home,LITE);btn(W/2+10,494,160,52,'再来一局','#c22a2a',rgStart,LITE)}
-  else if(UI.mode==='result'){UI.t+=1/60;dim(Math.min(.88,UI.t*2.2));BTN=[];if(UI.t<.45)return;
+  else if(UI.mode==='result'){UI.t+=1/60;dim(Math.min(.88,UI.t*2.2));ST(CY);BTN=[];if(UI.t<.45)return;
     const last=S.lv===LV.length-1,cy=380;
     if(UI.win){label(last?'全部通关！':'过关！',W/2,cy,46,'#e0602a',8);
       for(let i=0;i<3;i++)label('★',W/2+(i-1)*62,cy+78,54,i<UI.st?'#f2d23a':'#4a2a2a',6);
@@ -752,7 +765,7 @@ function drawUI(){C=ctx;C.setTransform(SCL,0,0,SCL,0,0);BTN=[];
       last?btn(W/2+10,cy+160,160,52,'关卡','#c22a2a',menu,LITE):btn(W/2+10,cy+160,160,52,'下一关','#c22a2a',()=>load(S.lv+1),LITE)}
     else{label(S.gun?'防线失守':'导弹打光了',W/2,cy,44,'#e0602a',8);label(S.gun?'炮台被冲垮了，按住别松手，再来一次':'还有 '+UI.n+' 株植物没消灭，换个打法试试',W/2,cy+56,17,LITE);
       btn(W/2-170,cy+100,160,52,'关卡','#77787f',menu,LITE);btn(W/2+10,cy+100,160,52,'重来','#c22a2a',()=>load(S.lv),LITE)}}}
-function uiTap(x,y){for(let i=BTN.length-1;i>=0;i--){const b=BTN[i];if(x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h){if(b.fn){sfx('click');b.fn()}return true}}return UI.mode!=='play'}
+function uiTap(x,y){for(let i=BTN.length-1;i>=0;i--){const b=BTN[i],yy=y-(b.oy||0);if(x>=b.x&&x<=b.x+b.w&&yy>=b.y&&yy<=b.y+b.h){if(b.fn){sfx('click');b.fn()}return true}}return UI.mode!=='play'}
 function draw(){drawWorld();drawUI()}
 let acc=0;
 function step(dt){if(UI.mode==='menu'||UI.mode==='home'||UI.mode==='about')return;if(S&&S.stop>0){S.stop--;return}let k=1;if(S&&S.slow>0){S.slow-=dt;k=.25}acc+=Math.min(.05,dt)*k;while(acc>=1/60){tick();acc-=1/60}}

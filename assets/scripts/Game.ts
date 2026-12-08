@@ -1,6 +1,7 @@
 import {
     _decorator, Component, Node, director, Director, Sprite, SpriteFrame, Texture2D,
     ImageAsset, UITransform, input, Input, EventTouch, sys, view, resources, AudioClip, AudioSource,
+    ResolutionPolicy, screen,
 } from 'cc';
 import { EDITOR } from 'cc/env';
 import { createGame } from './GameCore';
@@ -8,11 +9,16 @@ import { Cloud } from './Cloud';
 
 const { ccclass } = _decorator;
 
-/** 设计分辨率（竖屏），要和 项目设置 → 项目数据 → 设计宽高 保持一致 */
+/** 设计分辨率（竖屏），要和 项目设置 → 项目数据 → 设计宽高 保持一致。实际画面高度见 start() 里的 this.gh */
 const W = 540;
 const H = 960;
-/** 离屏画布的清晰度倍数：2 最清晰；低端机卡顿时可以改成 1.5 或 1 */
-const SCALE = 2;
+/**
+ * 离屏画布的清晰度倍数。每帧都要整张重画再整张传给显卡，开销和 倍数² 成正比：
+ * 2 = 1080×1920（约 8MB/帧），1.5 = 810×1440（约 4.7MB/帧，少一半多），1 = 540×960（约 2MB/帧）。
+ * 手机上用 0.5（270×480，约 0.5MB/帧）：最省，但画面明显糊；觉得太糊可以改回 1。
+ */
+const MOBILE_SCALE = 0.5;
+const SCALE = sys.isMobile ? MOBILE_SCALE : 2;
 /** 背景音乐的音量（0~1） */
 const MUSIC_VOL = 0.35;
 /** 各个音效的音量（0~1），没写的是 1 */
@@ -32,16 +38,25 @@ export class Game extends Component {
     private audio: AudioSource = null!;
     private music: AudioSource | null = null;
     private upTimer: any = null;
+    /** 实际画面高度（设计单位）：宽固定 540，高跟着屏幕比例走，长屏手机比 960 高，GameCore 把多出来的高度给天空 */
+    private gh = H;
 
     start() {
+        // 适配：屏幕比 9:16 细长（手机）就定宽 540，画面高度跟着屏幕走，整屏铺满不变形；
+        // 比 9:16 宽（平板等，不考虑）就定高 960，两边留边
+        const ws = screen.windowSize, tall = ws.height / ws.width >= H / W;
+        view.setDesignResolutionSize(W, H, tall ? ResolutionPolicy.FIXED_WIDTH : ResolutionPolicy.FIXED_HEIGHT);
+        this.gh = tall ? Math.max(H, Math.round(view.getVisibleSize().height / 2) * 2) : H;
+
         const cv = document.createElement('canvas');
         cv.width = W * SCALE;
-        cv.height = H * SCALE;
+        cv.height = this.gh * SCALE;
         this.canvasEl = cv;
 
         this.game = createGame({
             canvas: cv,
             scale: SCALE,
+            height: this.gh,
             // 音效：同一个声音 60 毫秒内只响一次，免得一帧里几十只虫子同时死把喇叭炸了
             sfx: (n: string) => {
                 const c = this.clips[n], now = performance.now();
@@ -82,7 +97,7 @@ export class Game extends Component {
         const sp = this.node.addComponent(Sprite);
         sp.sizeMode = Sprite.SizeMode.CUSTOM;
         sp.spriteFrame = sf;
-        this.node.getComponent(UITransform)!.setContentSize(W, H);
+        this.node.getComponent(UITransform)!.setContentSize(W, this.gh);
 
         input.on(Input.EventType.TOUCH_START, this.onDown, this);
         input.on(Input.EventType.TOUCH_MOVE, this.onMove, this);
@@ -120,7 +135,7 @@ export class Game extends Component {
     private pt(e: EventTouch) {
         const p = e.getUILocation();
         const vs = view.getVisibleSize();
-        return { x: p.x - (vs.width - W) / 2, y: H - (p.y - (vs.height - H) / 2) };
+        return { x: p.x - (vs.width - W) / 2, y: this.gh - (p.y - (vs.height - this.gh) / 2) };
     }
     private onDown(e: EventTouch) { const p = this.pt(e); this.game.down(p.x, p.y); }
     private onMove(e: EventTouch) { const p = this.pt(e); this.game.move(p.x, p.y); }
