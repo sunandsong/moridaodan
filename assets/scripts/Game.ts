@@ -20,7 +20,7 @@ const H = 960;
 const MOBILE_SCALE = 1;
 const SCALE = sys.isMobile ? MOBILE_SCALE : 2;
 /** 版本号：显示在首页公司名后面。每次上传微信前改成这次的版本号 */
-const VERSION = '1.0.15';
+const VERSION = '1.0.17';
 /** 背景音乐的音量（0~1） */
 const MUSIC_VOL = 0.35;
 /** 各个音效的音量（0~1），没写的是 1 */
@@ -111,6 +111,8 @@ export class Game extends Component {
                 },
             },
             vibrate: (t: string) => this.vibrate(t),
+            // 结算界面的分享按钮（只在微信里有）
+            share: (globalThis as any).wx?.shareAppMessage ? () => (globalThis as any).wx.shareAppMessage(this.shareMsg()) : undefined,
             // 音效：同一个声音 60 毫秒内只响一次，免得一帧里几十只虫子同时死把喇叭炸了
             sfx: (n: string) => {
                 if (VIB[n]) this.vibrate(VIB[n]);
@@ -125,6 +127,7 @@ export class Game extends Component {
             },
         });
         this.game.draw();
+        this.initShare();
         // 云存档：先拉云端那份和本地合并（取大的），再把合并结果传回去。没网就只用本地，下次存档再传
         if (Cloud.on()) Cloud.call({ action: 'load' })
             .then((r) => Cloud.call({ action: 'save', save: this.game.mergeSave(r.save) }))
@@ -165,6 +168,34 @@ export class Game extends Component {
     }
 
     /** 微信右上角胶囊菜单的位置换算成设计坐标：顶栏按钮和它上下对齐，右边让开它。不在微信里就用默认 */
+    /** 微信分享：右上角菜单打开"转发"和"分享到朋友圈"，文案和卡片跟着当前画面走 */
+    private initShare() {
+        const wx = (globalThis as any).wx;
+        if (!wx?.onShareAppMessage) return;
+        wx.showShareMenu?.({ withShareTicket: false, menus: ['shareAppMessage', 'shareTimeline'] });
+        wx.onShareAppMessage(() => this.shareMsg());
+        wx.onShareTimeline?.(() => ({ title: this.game.shareInfo().title, query: 'from=timeline' }));
+    }
+
+    private shareMsg() {
+        const info = this.game.shareInfo();
+        return { title: info.title, imageUrl: this.shareCard(info), query: 'from=share' };
+    }
+
+    /** 现画一张 500x400（微信推荐的 5:4）分享卡片，存成临时图片；画失败就返回空，微信会自动截当前画面 */
+    private shareCard(info: any): string | undefined {
+        try {
+            const wx = (globalThis as any).wx;
+            const c = wx.createCanvas();
+            c.width = 500;
+            c.height = 400;
+            this.game.shareCard(c, info);
+            return c.toTempFilePathSync({ x: 0, y: 0, width: 500, height: 400, destWidth: 500, destHeight: 400, fileType: 'jpg', quality: 0.9 });
+        } catch {
+            return undefined;
+        }
+    }
+
     private capsule() {
         try {
             const wx = wxApi(), r = wx?.getMenuButtonBoundingClientRect?.(), ww = wx?.getSystemInfoSync?.().windowWidth;

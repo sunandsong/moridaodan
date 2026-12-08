@@ -827,6 +827,25 @@ function drawWorld(){BO=(performance.now()/170|0)%3;C=ctx;const T=performance.no
 }
 // ---------- 界面（原来是网页按钮，这里全部画在画布上并自己做点击判定） ----------
 let BTN=[],homeBg=null,homeLogo=null;
+// ---------- 微信分享：文案跟着当前画面走（过关炫耀、卡关求助、肉鸽晒战绩……），配一张现画的 5:4 卡片 ----------
+const SHT=['外星植物入侵了！快来帮我守住防线','一发导弹炸飞一整锅植物，太解压了','这些植物有点怪……你能打到第几关？'];
+function shareInfo(){
+  if(UI.mode==='result'&&S){const n=S.lv+1;return UI.win?{title:`我在第${n}关拿了${UI.st}星、${S.score}分，你能超过我吗？`,big:`第 ${n} 关`,st:UI.st,sub:S.score+' 分'}:{title:`第${n}关太难了，快来帮我过！`,big:`第 ${n} 关`,sub:'求支援！'}}
+  if(UI.mode==='rgover'&&RG)return{title:`我在肉鸽突袭撑到第${RG.stage}波、${RG.score}分，不服来战！`,big:`撑到第 ${RG.stage} 波`,sub:RG.score+' 分'};
+  if(S&&S.rogue&&RG&&(UI.mode==='play'||UI.mode==='pick'))return{title:`我在肉鸽突袭打到第${RG.stage}波了，植物越来越多……`,big:`第 ${RG.stage} 波`,sub:'肉鸽突袭'};
+  if(S&&UI.mode==='play')return{title:`我正在打第${S.lv+1}关，这些植物有点难缠……`,big:`第 ${S.lv+1} 关`,sub:'快来一起打'};
+  return{title:SHT[Math.random()*SHT.length|0],big:'守住防线！',sub:'外星植物入侵中'}}
+// 分享卡片：首页背景铺满 + logo + 大字（关卡/波数、星星、分数）；按 500x400 排版，别的尺寸等比缩放
+function shareCard(cv,info){const g=cv.getContext('2d'),w=cv.width,h=cv.height,o=C;C=g;try{
+  g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;g.fillStyle='#3a1a14';g.fillRect(0,0,w,h);
+  if(homeBg){const k=Math.max(w/homeBg.width,h/homeBg.height),iw=homeBg.width*k,ih=homeBg.height*k;g.drawImage(homeBg,(w-iw)/2,(h-ih)/2,iw,ih)}
+  const gr=g.createLinearGradient(0,h*.45,0,h);gr.addColorStop(0,'rgba(20,8,6,0)');gr.addColorStop(1,'rgba(20,8,6,.8)');g.fillStyle=gr;g.fillRect(0,0,w,h);
+  const z=w/500;g.setTransform(z,0,0,z,0,0);
+  if(homeLogo){let lw=380,lh=lw*homeLogo.height/homeLogo.width;if(lh>170){lw*=170/lh;lh=170}g.drawImage(homeLogo,250-lw/2,14,lw,lh)}
+  if(info.st!=null){label(info.big,250,262,46,'#f2d23a',8);for(let i=0;i<3;i++)label('★',250+(i-1)*56,318,48,i<info.st?'#f2d23a':'#4a2a2a',6);label(info.sub,250,368,26,LITE,6)}
+  else{label(info.big,250,290,52,'#f2d23a',9);label(info.sub,250,350,28,LITE,6)}
+  }finally{C=o}}
+const shareBtn=(x,y,w,txt)=>{if(host.share)btn(x,y,w,48,txt,'#2f8a5e',()=>host.share(),LITE)};
 function label(txt,x,y,size,col,stroke){C.font='700 '+size+'px '+FONT;C.textAlign='center';if(stroke){C.lineJoin='round';C.lineWidth=stroke;C.strokeStyle=INK;C.strokeText(txt,x,y)}C.fillStyle=col;C.fillText(txt,x,y)}
 function btn(x,y,w,h,txt,fill,fn,col){BTN.push({x,y,w,h,fn,oy:UOY});wrect(x+3,y+4,w,h,x+y);C.fillStyle=INK;C.fill();wrect(x,y,w,h,x+y);ink(fill);label(txt,x+w/2,y+h/2+6,17,col||INK)}
 function dim(a){C.fillStyle='rgba(24,8,10,'+a+')';C.fillRect(-20,-SH,W+40,SH*3)}
@@ -888,16 +907,16 @@ function drawUI(){C=ctx;ST();BTN=[];const CY=DY/2;
       if(u.ammo)drawShot(u.ammo,x+40,y+h/2,-1.571,15);label(u.n,cx,y+46,25,INK);label(u.d,cx,y+80,13,'#4a3a30')})}
   else if(UI.mode==='rgover'){UI.t+=1/60;dim(Math.min(.9,UI.t*2.2));ST(CY);BTN=[];if(UI.t<.5)return;
     label('防线失守',W/2,360,50,'#e0602a',8);label('坚持到第 '+RG.stage+' 波    总分 '+RG.score,W/2,418,19,LITE);label('最佳纪录：第 '+(save.rg||0)+' 波',W/2,450,16,'#f2d23a');
-    btn(W/2-170,494,160,52,'返回','#77787f',home,LITE);btn(W/2+10,494,160,52,'再来一局','#c22a2a',rgStart,LITE)}
+    btn(W/2-170,494,160,52,'返回','#77787f',home,LITE);btn(W/2+10,494,160,52,'再来一局','#c22a2a',rgStart,LITE);shareBtn(W/2-170,562,340,'晒一晒战绩')}
   else if(UI.mode==='result'){UI.t+=1/60;dim(Math.min(.88,UI.t*2.2));ST(CY);BTN=[];if(UI.t<.45)return;
     const last=S.lv===LV.length-1,cy=380;
     if(UI.win){label(last?'全部通关！':'过关！',W/2,cy,46,'#e0602a',8);
       for(let i=0;i<3;i++)label('★',W/2+(i-1)*62,cy+78,54,i<UI.st?'#f2d23a':'#4a2a2a',6);
       label('得分 '+S.score+(S.gun?'   防线剩余 '+UI.left:'   剩余导弹 '+UI.left+' 枚'),W/2,cy+124,17,LITE);
       btn(W/2-170,cy+160,160,52,'再打一次','#77787f',()=>load(S.lv),LITE);
-      last?btn(W/2+10,cy+160,160,52,'关卡','#c22a2a',menu,LITE):btn(W/2+10,cy+160,160,52,'下一关','#c22a2a',()=>load(S.lv+1),LITE)}
+      last?btn(W/2+10,cy+160,160,52,'关卡','#c22a2a',menu,LITE):btn(W/2+10,cy+160,160,52,'下一关','#c22a2a',()=>load(S.lv+1),LITE);shareBtn(W/2-170,cy+228,340,'分享给好友 · 炫耀一下')}
     else{label(S.gun?'防线失守':'导弹打光了',W/2,cy,44,'#e0602a',8);label(S.gun?'炮台被冲垮了，按住别松手，再来一次':'还有 '+UI.n+' 株植物没消灭，换个打法试试',W/2,cy+56,17,LITE);
-      btn(W/2-170,cy+100,160,52,'关卡','#77787f',menu,LITE);btn(W/2+10,cy+100,160,52,'重来','#c22a2a',()=>load(S.lv),LITE)}}}
+      btn(W/2-170,cy+100,160,52,'关卡','#77787f',menu,LITE);btn(W/2+10,cy+100,160,52,'重来','#c22a2a',()=>load(S.lv),LITE);shareBtn(W/2-170,cy+168,340,'找好友帮忙过关')}}}
 function setBtn(x){btn(x,TB.y,70,TB.h,'设置',PAPER,()=>{SET={}})}
 function slider(key,name,y){const x0=180,x1=410,v=CFG[key];label(name,118,y+7,19,INK);
   wrect(x0,y-7,x1-x0,14,y,.5);ink('#4a3a30',2);if(v>0){wrect(x0,y-7,(x1-x0)*v,14,y+1,.4);C.fillStyle='#c22a2a';C.fill()}
@@ -950,7 +969,7 @@ return {step,draw,down,move,up,cancel,bg,
   cfg:()=>CFG,
   // 顶栏/底栏小画布（v = 版本号，变了就要重新上传）；顶栏在屏幕最上面，底栏贴着屏幕底边
   hudTop,hudBot,
-  nat:()=>NAT,nat2:()=>NAT2,nat3:()=>NAT3,rec:()=>REC,dot:DOT,splR(){const r=SPD;SPD=null;return r},cvDirty:()=>CVU,shk:()=>SHK,spl:SPL,splV:()=>splV,sprGen:()=>sprGen,DY,inBattle:()=>UI.mode==='play'&&!!S&&!S.over,setHomeBg(img){homeBg=img},setHomeLogo(img){homeLogo=img},
+  nat:()=>NAT,nat2:()=>NAT2,nat3:()=>NAT3,rec:()=>REC,dot:DOT,splR(){const r=SPD;SPD=null;return r},cvDirty:()=>CVU,shk:()=>SHK,spl:SPL,splV:()=>splV,sprGen:()=>sprGen,DY,inBattle:()=>UI.mode==='play'&&!!S&&!S.over,setHomeBg(img){homeBg=img},shareInfo,shareCard,setHomeLogo(img){homeLogo=img},
   // 云存档拉回来后和本地合并：每关星数、肉鸽最佳都取大的，谁换手机都不丢。返回合并后的存档（拿去回传云端）
   mergeSave(r){if(r&&typeof r==='object'){if(Array.isArray(r.stars))r.stars.forEach((v,i)=>{if((v|0)>(save.stars[i]||0))save.stars[i]=v|0});if((r.rg|0)>(save.rg||0))save.rg=r.rg|0;put()}return save},
   // 调试/自动测试用
