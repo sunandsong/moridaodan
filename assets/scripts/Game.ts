@@ -20,7 +20,7 @@ const H = 960;
 const MOBILE_SCALE = 1;
 const SCALE = sys.isMobile ? MOBILE_SCALE : 2;
 /** 版本号：显示在首页公司名后面。每次上传微信前改成这次的版本号 */
-const VERSION = '1.0.17';
+const VERSION = '1.0.18';
 /** 背景音乐的音量（0~1） */
 const MUSIC_VOL = 0.35;
 /** 各个音效的音量（0~1），没写的是 1 */

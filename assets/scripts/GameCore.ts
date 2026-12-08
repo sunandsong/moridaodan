@@ -441,9 +441,10 @@ function down(x,y){dirty=1;if(uiTap(x,y))return;y-=DY;if(!S||S.over||UI.mode!=='
   if(S.gun){S.gun.hold={x,y};return}
   if(S.state==='aim'&&y>G+8&&y<G+64&&x>TX-TS/2){const i=Math.round((x-TX)/tsp());if(i>=0&&i<S.ammo.length)S.sel=i;return}
   if(S.state==='aim'&&S.ammo.length)S.drag={sx:x,sy:y,x,y};else if(S.state==='fly')tap(x,y)}
-function move(x,y){if(SET){if(SET.drag){slideTo(x);dirty=1}return}y-=DY;if(S&&S.gun&&S.gun.hold)S.gun.hold={x,y};if(S&&S.drag){S.drag.x=x;S.drag.y=y}}
-function up(){if(SET){SET.drag=null;return}if(S&&S.gun)S.gun.hold=null;if(!S||!S.drag)return;const p=pull();S.drag=null;if(p&&p.l>14)fire(-p.dx*VK,-p.dy*VK)}
-function cancel(){if(S){S.drag=null;if(S.gun)S.gun.hold=null}}
+const inP=(x,y)=>{const b=PRESS,yy=y-(b.oy||0);return x>=b.x&&x<=b.x+b.w&&yy>=b.y&&yy<=b.y+b.h};
+function move(x,y){if(PRESS){const v=inP(x,y);if(v!==PRESS.in){PRESS.in=v;dirty=1}return}if(SET){if(SET.drag){slideTo(x);dirty=1}return}y-=DY;if(S&&S.gun&&S.gun.hold)S.gun.hold={x,y};if(S&&S.drag){S.drag.x=x;S.drag.y=y}}
+function up(){if(PRESS){const b=PRESS;PRESS=null;dirty=1;if(b.in)b.fn();return}if(SET){SET.drag=null;return}if(S&&S.gun)S.gun.hold=null;if(!S||!S.drag)return;const p=pull();S.drag=null;if(p&&p.l>14)fire(-p.dx*VK,-p.dy*VK)}
+function cancel(){if(PRESS){PRESS=null;dirty=1}if(S){S.drag=null;if(S.gun)S.gun.hold=null}}
 
 // ---------- 绘制（蜡笔末日风） ----------
 const INK='#17110f',PAPER='#d9cdb2',LITE='#f0e6d0',FONT='"Hannotate SC","HanziPen SC","Yuanti SC","Kaiti SC",cursive,sans-serif';
@@ -847,7 +848,11 @@ function shareCard(cv,info){const g=cv.getContext('2d'),w=cv.width,h=cv.height,o
   }finally{C=o}}
 const shareBtn=(x,y,w,txt)=>{if(host.share)btn(x,y,w,48,txt,'#2f8a5e',()=>host.share(),LITE)};
 function label(txt,x,y,size,col,stroke){C.font='700 '+size+'px '+FONT;C.textAlign='center';if(stroke){C.lineJoin='round';C.lineWidth=stroke;C.strokeStyle=INK;C.strokeText(txt,x,y)}C.fillStyle=col;C.fillText(txt,x,y)}
-function btn(x,y,w,h,txt,fill,fn,col){BTN.push({x,y,w,h,fn,oy:UOY});wrect(x+3,y+4,w,h,x+y);C.fillStyle=INK;C.fill();wrect(x,y,w,h,x+y);ink(fill);label(txt,x+w/2,y+h/2+6,17,col||INK)}
+// 按压感：按下时按钮面板沉到阴影上（右移 3、下移 4）并压暗一点，松手在按钮内才触发
+let PRESS=null;
+const pressed=(x,y,w,h)=>!!(PRESS&&PRESS.in&&PRESS.x===x&&PRESS.y===y&&PRESS.w===w&&PRESS.h===h&&PRESS.oy===UOY);
+function face(x,y,w,h,seed,fill){const p=pressed(x,y,w,h),o=p?[3,4]:[0,0];wrect(x+3,y+4,w,h,seed);C.fillStyle=INK;C.fill();wrect(x+o[0],y+o[1],w,h,seed);ink(fill);if(p){C.fillStyle='rgba(20,8,6,.2)';C.fill()}return o}
+function btn(x,y,w,h,txt,fill,fn,col){BTN.push({x,y,w,h,fn,oy:UOY});const o=face(x,y,w,h,x+y,fill);label(txt,x+w/2+o[0],y+h/2+6+o[1],17,col||INK)}
 function dim(a){C.fillStyle='rgba(24,8,10,'+a+')';C.fillRect(-20,-SH,W+40,SH*3)}
 // 首页背景图铺满整屏：等比放大到盖住 540xSH，左右多出来的裁掉
 function cover(img){ST();const k=Math.max(W/img.width,SH/img.height),w=img.width*k,h=img.height*k;C.drawImage(img,(W-w)/2,(SH-h)/2,w,h)}
@@ -876,7 +881,7 @@ const hudTop=NATIVE?mk(HT):null,hudBot=NATIVE?mk(HB):null;
 function hudPass(c,y0,sig,fn){const ch=sig!==c.sig,x=c.getContext('2d');if(ch){x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,c.width,c.height);c.sig=sig;c.v++}
   C=ch?x:NOOP;YO=y0;HALO=true;try{fn()}finally{C=ctx;YO=0;HALO=false}}
 function drawHud(){const on=topOn(),bot=S&&!((UI.mode==='home'||UI.mode==='about')&&homeBg);
-  hudPass(hudTop,0,on?[UI.mode,S.rogue?RG.stage+'/'+(RG.score+S.score):S.lv,curTip(),bossF().toFixed(3),BO].join('|'):'-',()=>{if(on){ST();hudT0();hudT1()}});
+  hudPass(hudTop,0,on?[UI.mode,S.rogue?RG.stage+'/'+(RG.score+S.score):S.lv,curTip(),bossF().toFixed(3),BO,PRESS&&PRESS.in?PRESS.x+','+PRESS.y:''].join('|'):'-',()=>{if(on){ST();hudT0();hudT1()}});
   hudPass(hudBot,DY+G,bot?[UI.mode,S.ammo.join(),S.sel,S.state,S.gun?S.gun.left+targets().length+'/'+S.gun.hp:targets().length,S.rogue?RG.hp:'',S.score,BO].join('|'):'-',()=>{if(bot)hudB()})}
 function drawUI(){C=ctx;ST();BTN=[];const CY=DY/2;
   if(!NATIVE&&topOn())hudT0();
@@ -895,15 +900,15 @@ function drawUI(){C=ctx;ST();BTN=[];const CY=DY/2;
   else if(UI.mode==='menu'){dim(.9);BTN=[];btn(12,TB.y,70,TB.h,'首页',PAPER,home);ST(CY);label('植物来了',W/2,118,44,'#e0602a',8);label('第 1 关按住连发 · 其余关卡拖拽发射 · 点弹药栏换弹',W/2,156,15,LITE);
     const open=save.stars.filter(s=>s>0).length,bw=118,bh=60,gap=7,x0=(W-bw*4-gap*3)/2,y0=176;
     LV.forEach((l,i)=>{const x=x0+(i%4)*(bw+gap),y=y0+(i>>2)*(bh+gap),lock=i>open,st=save.stars[i]||0;
-      wrect(x+3,y+4,bw,bh,i+40);C.fillStyle=INK;C.fill();wrect(x,y,bw,bh,i+40);ink(lock?(l.boss?'#5a2630':'#3a2626'):l.boss?'#f0a8b8':PAPER);
-      label(l.boss?'BOSS':String(i+1),x+bw/2,y+21,l.boss?16:18,lock?'#8a7070':l.boss?'#b3261e':INK);label(l.name,x+bw/2,y+37,12,lock?'#8a7070':INK);
-      label(lock?'未解锁':'★'.repeat(st)+'☆'.repeat(3-st),x+bw/2,y+53,12,lock?'#8a7070':'#b3261e');
+      const o=face(x,y,bw,bh,i+40,lock?(l.boss?'#5a2630':'#3a2626'):l.boss?'#f0a8b8':PAPER),cx=x+bw/2+o[0],ty=y+o[1];
+      label(l.boss?'BOSS':String(i+1),cx,ty+21,l.boss?16:18,lock?'#8a7070':l.boss?'#b3261e':INK);label(l.name,cx,ty+37,12,lock?'#8a7070':INK);
+      label(lock?'未解锁':'★'.repeat(st)+'☆'.repeat(3-st),cx,ty+53,12,lock?'#8a7070':'#b3261e');
       if(!lock)BTN.push({x,y,w:bw,h:bh,fn:()=>load(i),oy:UOY})});
     btn(W/2-160,724,320,60,'肉鸽突袭 · 无尽虫潮','#c22a2a',rgStart,LITE);label('每波打完三选一强化，每 10 波一个 Boss',W/2,810,14,LITE);if(save.rg)label('最佳纪录：第 '+save.rg+' 波',W/2,832,15,'#f2d23a')}
   else if(UI.mode==='pick'){UI.t+=1/60;dim(Math.min(.86,UI.t*2.2));ST(CY);BTN=[];if(UI.t<.5)return;
     label(UI.left?'被突破 '+UI.left+' 株':'完美清场！耐久 +3',W/2,196,42,UI.left?'#e0602a':'#f2d23a',8);
     label('防线耐久 '+RG.hp+(UI.left?'（-'+UI.left+'）':'')+'    总分 '+RG.score,W/2,240,17,LITE);label('第 '+RG.stage+' 波结束 · 选一个强化',W/2,290,20,LITE,5);
-    UI.cards.forEach((u,i)=>{const x=50,y=318+i*128,w=W-100,h=108,cx=x+w/2+(u.ammo?24:0);BTN.push({x,y,w,h,fn:()=>rgPick(u),oy:UOY});wrect(x+3,y+4,w,h,i+50);C.fillStyle=INK;C.fill();wrect(x,y,w,h,i+50);ink(u.ammo?'#cfdfe6':PAPER);
+    UI.cards.forEach((u,i)=>{const x0=50,y0=318+i*128,w=W-100,h=108;BTN.push({x:x0,y:y0,w,h,fn:()=>rgPick(u),oy:UOY});const o=face(x0,y0,w,h,i+50,u.ammo?'#cfdfe6':PAPER),x=x0+o[0],y=y0+o[1],cx=x+w/2+(u.ammo?24:0);
       if(u.ammo)drawShot(u.ammo,x+40,y+h/2,-1.571,15);label(u.n,cx,y+46,25,INK);label(u.d,cx,y+80,13,'#4a3a30')})}
   else if(UI.mode==='rgover'){UI.t+=1/60;dim(Math.min(.9,UI.t*2.2));ST(CY);BTN=[];if(UI.t<.5)return;
     label('防线失守',W/2,360,50,'#e0602a',8);label('坚持到第 '+RG.stage+' 波    总分 '+RG.score,W/2,418,19,LITE);label('最佳纪录：第 '+(save.rg||0)+' 波',W/2,450,16,'#f2d23a');
@@ -928,7 +933,7 @@ function drawSet(){ST();BTN=[];dim(.6);ST(DY/2);wrect(60,270,W-120,420,95);ink(P
   // 退出：普通关卡回选关，肉鸽回首页
   btn(W/2-170,606,160,52,'退出','#77787f',()=>{const r=S&&S.rogue;SET=null;r?home():menu()},LITE);
   btn(W/2+10,606,160,52,'关闭','#c22a2a',()=>{SET=null},LITE)}
-function uiTap(x,y){for(let i=BTN.length-1;i>=0;i--){const b=BTN[i],yy=y-(b.oy||0);if(x>=b.x&&x<=b.x+b.w&&yy>=b.y&&yy<=b.y+b.h){if(b.slide){SET.drag=b;slideTo(x);return true}if(b.fn){sfx('click');b.fn()}return true}}return !!SET||UI.mode!=='play'}
+function uiTap(x,y){for(let i=BTN.length-1;i>=0;i--){const b=BTN[i],yy=y-(b.oy||0);if(x>=b.x&&x<=b.x+b.w&&yy>=b.y&&yy<=b.y+b.h){if(b.slide){SET.drag=b;slideTo(x);return true}if(b.fn){sfx('click');PRESS={x:b.x,y:b.y,w:b.w,h:b.h,oy:b.oy,fn:b.fn,in:true}}return true}}return !!SET||UI.mode!=='play'}
 function slideTo(x){const b=SET.drag;CFG[b.slide]=Math.round(Math.max(0,Math.min(1,(x-b.x0)/(b.x1-b.x0)))*20)/20;saveCfg()}
 let lastSig='',dirty=1;
 function draw(){const sig=UI.mode+'|'+(UI.copied||'')+'|'+save.stars.join()+'|'+(save.rg||0)+'|'+(homeBg?1:0)+'|'+(SET?1:0)+JSON.stringify(CFG);
