@@ -1,7 +1,7 @@
 import {
     _decorator, Component, Node, director, Director, Sprite, SpriteFrame, Texture2D,
     ImageAsset, UITransform, input, Input, EventTouch, sys, view, resources, AudioClip, AudioSource,
-    ResolutionPolicy, screen, Color, Graphics, gfx, Label,
+    ResolutionPolicy, screen, Color, Graphics, gfx, Label, RenderTexture, Camera, RenderRoot2D, dynamicAtlasManager,
 } from 'cc';
 import { EDITOR } from 'cc/env';
 import { createGame } from './GameCore';
@@ -20,9 +20,15 @@ const H = 960;
 const MOBILE_SCALE = 1;
 const SCALE = sys.isMobile ? MOBILE_SCALE : 2;
 /** 版本号：显示在首页公司名后面。每次上传微信前改成这次的版本号 */
-const VERSION = '1.0.26';
+const VERSION = '1.0.28';
 /** 左上角显示帧率和每帧耗时（查卡顿用），正式发布前改成 false */
 const SHOW_FPS = true;
+/** 汁液图层用显卡画（RenderTexture 印章）。手机上如果汁液显示不对，改成 false 退回 2D 画布 + 上传的老办法 */
+const JUICE_GPU = true;
+/** 动态合图开关（手机上如果有贴图显示错乱，改成 false） */
+const ATLAS = true;
+/** 汁液印章节点用的图层位（主相机看不到它们，只有汁液相机拍） */
+const JUICE_LAYER = 1 << 19;
 /** 背景音乐的音量（0~1） */
 const MUSIC_VOL = 0.35;
 /** 各个音效的音量（0~1），没写的是 1 */
@@ -75,6 +81,10 @@ export class Game extends Component {
     private tmpLast = new Set<any>();
     private splCv: any = null;
     private splReg = new gfx.BufferTextureCopy();
+    private juiceCam: Camera | null = null;
+    private juiceRoot: Node | null = null;
+    private juicePool: Sprite[] = [];
+    private juiceN = 0;
     /** 飘字（跟着世界放大/震动）、连杀字（屏幕坐标）的原生精灵 */
     private top: Node | null = null;
     private scr: Node | null = null;
@@ -87,6 +97,7 @@ export class Game extends Component {
     private lastVib = 0;
 
     start() {
+        if (ATLAS) dynamicAtlasManager.enabled = true;
         // 适配：屏幕比 9:16 细长（手机）就定宽 540，画面高度跟着屏幕走，整屏铺满不变形；
         // 比 9:16 宽（平板等，不考虑）就定高 960，两边留边
         const ws = screen.windowSize, tall = ws.height / ws.width >= H / W;
@@ -106,6 +117,7 @@ export class Game extends Component {
             height: this.gh,
             version: VERSION,
             native: true,
+            juiceGPU: JUICE_GPU,
             topBar: this.capsule(),
             settings: {
                 get: () => this.cfg,
@@ -163,6 +175,7 @@ export class Game extends Component {
         sp.spriteFrame = sf;
         this.node.getComponent(UITransform)!.setContentSize(W, this.gh);
         this.makeBg();
+        this.prewarmPools();
 
         input.on(Input.EventType.TOUCH_START, this.onDown, this);
         input.on(Input.EventType.TOUCH_MOVE, this.onMove, this);
@@ -245,7 +258,7 @@ export class Game extends Component {
         this.node.parent!.addChild(n);
         const ut = n.addComponent(UITransform);
         ut.setAnchorPoint(0, 0.5);
-        ut.setContentSize(520, 48);
+        ut.setContentSize(520, 70);
         n.setPosition(this.node.position.x - W / 2 + 12, this.node.position.y + this.gh / 2 - (tb.y + tb.h + 108));   // 设置按钮下面，避开 Boss 血条和名字
         const l = this.fps = n.addComponent(Label);
         l.fontSize = 17;
@@ -258,11 +271,18 @@ export class Game extends Component {
     }
     private fpsTick(dt: number, ms: number) {
         if (!this.fps) return;
-        this.fpsN++; this.fpsT += dt; this.fpsMs += ms; this.fpsMax = Math.max(this.fpsMax, ms);
+        this.fpsN++; this.fpsT += dt; this.fpsMs += ms;
+        if (ms >= this.fpsMax) { this.fpsMax = ms; this.worst = this.cur; }
+        this.cur = {};
         if (this.fpsT < 0.5) return;
         const seg = Object.keys(this.seg).map((k) => k + (this.seg[k] / this.fpsN).toFixed(1)).join(' ');
-        this.fps.string = `FPS ${Math.round(this.fpsN / this.fpsT)}  逻辑 ${(this.fpsMs / this.fpsN).toFixed(1)}ms  最慢 ${this.fpsMax.toFixed(0)}ms\n${seg}`;
+        // DC = 上一帧的 draw call 次数（越少越好，几十以内正常）
+        const dc = (director.root as any)?.device?.numDrawCalls ?? '-';
+        // 第三行：最慢那一帧的分项（毫秒）+ 那一帧的数量：点 = 圆点/方块精灵，印 = 汁液印章，物 = 方块植物精灵，线 = Graphics 路径
+        const w = this.worst, ws = Object.keys(w).map((k) => k[0] === '#' ? k.slice(1) + (w[k] | 0) : k + w[k].toFixed(1)).join(' ');
+        this.fps.string = `FPS ${Math.round(this.fpsN / this.fpsT)}  逻辑 ${(this.fpsMs / this.fpsN).toFixed(1)}ms  最慢 ${this.fpsMax.toFixed(0)}ms  DC ${dc}\n${seg}\n最慢帧 ${ws}`;
         this.seg = {};
+        this.worst = {};
         this.fpsN = 0; this.fpsT = 0; this.fpsMs = 0; this.fpsMax = 0;
     }
 
@@ -276,7 +296,10 @@ export class Game extends Component {
      *  物体 = 方块植物精灵；精灵 = 飘字/屏幕字；矢量 = Graphics 图层 + 圆点；顶底 = 顶栏底栏上传 */
     private seg: Record<string, number> = {};
     private segT = 0;
-    private lap(k: string) { const t = performance.now(); this.seg[k] = (this.seg[k] || 0) + t - this.segT; this.segT = t; }
+    /** 这一帧各项耗时；这半秒里最慢那一帧的分项单独记下来（爆炸那一下到底卡在哪） */
+    private cur: Record<string, number> = {};
+    private worst: Record<string, number> = {};
+    private lap(k: string) { const t = performance.now(), d = t - this.segT; this.seg[k] = (this.seg[k] || 0) + d; this.cur[k] = (this.cur[k] || 0) + d; this.segT = t; }
     private frame(dt: number) {
         this.segT = performance.now();
         this.game.step(dt);
@@ -303,7 +326,7 @@ export class Game extends Component {
         this.bodies?.setPosition(fx * (1 - z) + z * k.x, fy * (1 - z) - z * k.y);
         this.top?.setScale(z, z);
         this.top?.setPosition(fx * (1 - z) + z * k.x, fy * (1 - z) - z * k.y);
-        this.syncSpl();
+        if (this.juiceCam) this.syncJuice(); else this.syncSpl();
         this.lap('汁液');
         this.syncBodies();
         this.lap('物体');
@@ -311,6 +334,9 @@ export class Game extends Component {
         this.syncList(this.game.nat3(), this.scr!, this.pools.scr, 0);
         this.lap('精灵');
         const rec = this.game.rec();
+        let nd = 0, nc = 0;
+        for (const k in rec) { nd += rec[k].dots.length; nc += rec[k].cmds.length; }
+        this.cur['#点'] = nd; this.cur['#线'] = nc; this.cur['#物'] = this.game.nat().length;
         for (const k in this.gfx) {
             this.drawRec(this.gfx[k], rec[k].cmds);
             this.syncDots(rec[k].dots, this.dotLayers[k], this.dotPools[k]);
@@ -320,6 +346,47 @@ export class Game extends Component {
         this.lap('矢量');
         for (const h of this.huds) if (h[0].v !== h[2]) { h[2] = h[0].v; h[1].uploadData(h[0]); }
         this.lap('顶底');
+    }
+
+    /**
+     * 显卡画汁液：GameCore 给出这一帧新落下的印章（圆/方块），摆到汁液相机前，
+     * 相机不清屏地拍进 RenderTexture，汁液就一层层留在显卡贴图上。印过的印章下一帧收起来。
+     * 没有新印章的帧连相机都关掉，一点开销都没有。
+     */
+    private syncJuice() {
+        const cam = this.juiceCam!, list = this.game.stamps(), clr = this.game.splClr();
+        this.cur['#印'] = list.length;
+        if (!list.length && !clr) {
+            for (let i = 0; i < this.juiceN; i++) this.juicePool[i].node.active = false;
+            this.juiceN = 0;
+            if (cam.enabled) cam.enabled = false;
+            return;
+        }
+        cam.clearFlags = clr ? Camera.ClearFlag.SOLID_COLOR : Camera.ClearFlag.DONT_CLEAR;
+        if (!cam.enabled) cam.enabled = true;
+        const dotSf = this.frameOf(this.game.dot), sqSf = this.frameOf(this.game.sq);
+        let i = 0;
+        for (; i < list.length; i++) {
+            const d = list[i];
+            let sp = this.juicePool[i];
+            if (!sp) {
+                const n = new Node('Stamp');
+                n.layer = JUICE_LAYER;
+                this.juiceRoot!.addChild(n);
+                sp = this.juicePool[i] = n.addComponent(Sprite);
+                sp.sizeMode = Sprite.SizeMode.CUSTOM;
+                sp.trim = false;
+            }
+            const n = sp.node;
+            n.active = true;
+            sp.spriteFrame = d.t ? dotSf : sqSf;
+            n.getComponent(UITransform)!.setContentSize(d.w, d.h);
+            n.setPosition(d.x - W / 2, H / 2 - d.y);
+            n.angle = -d.a * 57.29578;
+            sp.color = this.color(d.c, 1);
+        }
+        for (let j = i; j < this.juiceN; j++) this.juicePool[j].node.active = false;
+        this.juiceN = i;
     }
 
     /** 汁液图层有新内容就重新上传（限速：最多每 3 帧一次，汁液往下流时每帧都在变） */
@@ -363,6 +430,8 @@ export class Game extends Component {
             for (const sp of this.pool) sp.node.destroy();
             this.pool.length = 0;
             for (const [c, sf] of this.frames) if (!c.__keep) { sf.texture?.destroy(); sf.destroy(); this.frames.delete(c); }
+            // 开局预热好的缓存图一次传给显卡，免得每样东西第一次出现时卡一下
+            for (const c of this.game.warmed()) this.frameOf(c);
         }
         const list = this.game.nat(), dy = this.game.DY, H2 = this.gh / 2;
         for (let i = 0; i < list.length; i++) {
@@ -376,11 +445,18 @@ export class Game extends Component {
                 sp.sizeMode = Sprite.SizeMode.CUSTOM;
             }
             const n = sp.node;
-            n.active = true;
-            sp.spriteFrame = this.frameOf(d.c);
-            n.getComponent(UITransform)!.setContentSize(d.w, d.h);
-            n.setPosition(d.x - W / 2, H2 - (d.y + dy));
-            n.angle = -d.a * 57.29578;
+            if (!n.active) n.active = true;
+            const sf = this.frameOf(d.c);
+            // 活画布（Boss、着火的物体……）每次重画版本号 +1，变了才重新上传这一小张
+            if (d.c.__v !== undefined && (sf as any)._v !== d.c.__v) { (sf as any)._v = d.c.__v; (sf.texture as Texture2D).uploadData(d.c); }
+            if (sp.spriteFrame !== sf) sp.spriteFrame = sf;
+            // 节点常驻，只改变了的属性：静止的方块植物每帧不用碰引擎（每设一次属性引擎都要重算一遍）
+            const m = sp as any;
+            if (m._w !== d.w || m._h !== d.h) { m._w = d.w; m._h = d.h; n.getComponent(UITransform)!.setContentSize(d.w, d.h); }
+            const px = d.x - W / 2, py = H2 - (d.y + dy);
+            if (m._x !== px || m._y !== py) { m._x = px; m._y = py; n.setPosition(px, py); }
+            const an = -d.a * 57.29578;
+            if (m._a !== an) { m._a = an; n.angle = an; }
         }
         for (let i = list.length; i < this.pool.length; i++) if (this.pool[i].node.active) this.pool[i].node.active = false;
     }
@@ -399,13 +475,20 @@ export class Game extends Component {
                 sp.sizeMode = Sprite.SizeMode.CUSTOM;
             }
             const n = sp.node;
-            n.active = true;
-            sp.spriteFrame = this.frameOf(d.c);
-            n.getComponent(UITransform)!.setContentSize(d.w, d.h);
-            n.setPosition(d.x - W / 2, H2 - (d.y + dy));
-            n.angle = -d.a * 57.29578;
-            this.tint.a = Math.round(255 * Math.max(0, Math.min(1, d.o ?? 1)));
-            sp.color = this.tint;
+            if (!n.active) n.active = true;
+            const sf = this.frameOf(d.c);
+            // 活画布（Boss、着火的物体……）每次重画版本号 +1，变了才重新上传这一小张
+            if (d.c.__v !== undefined && (sf as any)._v !== d.c.__v) { (sf as any)._v = d.c.__v; (sf.texture as Texture2D).uploadData(d.c); }
+            if (sp.spriteFrame !== sf) sp.spriteFrame = sf;
+            // 节点常驻，只改变了的属性：静止的方块植物每帧不用碰引擎（每设一次属性引擎都要重算一遍）
+            const m = sp as any;
+            if (m._w !== d.w || m._h !== d.h) { m._w = d.w; m._h = d.h; n.getComponent(UITransform)!.setContentSize(d.w, d.h); }
+            const px = d.x - W / 2, py = H2 - (d.y + dy);
+            if (m._x !== px || m._y !== py) { m._x = px; m._y = py; n.setPosition(px, py); }
+            const an = -d.a * 57.29578;
+            if (m._a !== an) { m._a = an; n.angle = an; }
+            const o = Math.round(255 * Math.max(0, Math.min(1, d.o ?? 1)));
+            if (m._o !== o) { m._o = o; this.tint.a = o; sp.color = this.tint; }
         }
         for (let i = list.length; i < pool.length; i++) if (pool[i].node.active) pool[i].node.active = false;
     }
@@ -437,8 +520,7 @@ export class Game extends Component {
             if (m._x !== px || m._y !== py) { m._x = px; m._y = py; n.setPosition(px, py); }
             const an = -d.a * 57.29578;
             if (m._a !== an) { m._a = an; n.angle = an; }
-            const ck = d.c + '|' + d.o;
-            if (m._c !== ck) { m._c = ck; sp.color = this.color(d.c, d.o); }
+            if (m._c !== d.c || m._o !== d.o) { m._c = d.c; m._o = d.o; sp.color = this.color(d.c, d.o); }
         }
         for (; i < pool.length; i++) if (pool[i].node.active) pool[i].node.active = false;
     }
@@ -497,6 +579,8 @@ export class Game extends Component {
                 const v = css.slice(css.indexOf('(') + 1, css.indexOf(')')).split(',').map(Number);
                 base.set(v[0] | 0, v[1] | 0, v[2] | 0, Math.round(255 * (v.length > 3 ? v[3] : 1)));
             }
+            // 带变化透明度的 rgba(...) 每帧都是新字符串，表不能无限长
+            if (this.colors.size > 400) this.colors.clear();
             this.colors.set(css, base);
         }
         // Graphics 的 fillColor/strokeColor 会把值拷走，所以这里复用同一个临时对象
@@ -509,7 +593,9 @@ export class Game extends Component {
             const t = new Texture2D();
             t.image = new ImageAsset(c);
             sf = new SpriteFrame();
-            sf.packable = false;
+            // 合图：长期不变的小图（圆点、方块、星、植物、文字……）打进动态图集，相邻精灵能合成一次 draw call。
+            // 会重画的活画布（__v）、换关就销毁的方块图（没有 __keep）不进，图集里的拷贝不会跟着更新
+            sf.packable = ATLAS && !!c.__keep && c.__v === undefined && c.width <= 512 && c.height <= 512;
             sf.texture = t;
             this.frames.set(c, sf);
         }
@@ -517,6 +603,24 @@ export class Game extends Component {
     }
 
     /** 战斗背景做成一张原生贴图，插在游戏画面节点下面一层 */
+    /** 开局先把精灵节点建好（隐藏着）：第一次大爆炸时一下要新建几百个节点，手机上会卡一大下 */
+    private prewarmPools() {
+        const fake = (n: number) => { const a: any[] = []; for (let i = 0; i < n; i++) a.push({ x: -9999, y: -9999, w: 1, h: 1, a: 0, c: '#ffffff', o: 0 }); return a; };
+        const N: Record<string, number> = { under: 120, over: 500, scr: 120 };
+        for (const k in this.dotPools) { this.syncDots(fake(N[k] || 100), this.dotLayers[k], this.dotPools[k]); this.syncDots([], this.dotLayers[k], this.dotPools[k]); }
+        if (this.juiceRoot) {
+            for (let i = this.juicePool.length; i < 260; i++) {
+                const n = new Node('Stamp');
+                n.layer = JUICE_LAYER;
+                this.juiceRoot.addChild(n);
+                const sp = this.juicePool[i] = n.addComponent(Sprite);
+                sp.sizeMode = Sprite.SizeMode.CUSTOM;
+                sp.trim = false;
+                n.active = false;
+            }
+        }
+    }
+
     private makeBg() {
         const t = new Texture2D();
         t.image = new ImageAsset(this.game.bg);
@@ -532,11 +636,37 @@ export class Game extends Component {
         n.getComponent(UITransform)!.setContentSize(W, this.gh);
 
         // 汁液图层：盖在背景上（跟着背景一起放大），世界坐标 540x960 贴着屏幕底边，85% 不透明
-        const st = this.splTex = new Texture2D();
-        st.image = new ImageAsset(this.game.spl);
         const ssf = new SpriteFrame();
         ssf.packable = false;
-        ssf.texture = st;
+        if (this.game.jgpu) {
+            // 显卡汁液：一张 RenderTexture + 一台只拍印章图层的正交相机，放在远离画面的地方
+            const rt = new RenderTexture();
+            rt.reset({ width: W * SCALE, height: H * SCALE });
+            ssf.texture = rt;
+            const root = this.juiceRoot = new Node('JuiceStamps');
+            root.layer = JUICE_LAYER;
+            director.getScene()!.addChild(root);
+            root.setPosition(-20000, -20000, 0);
+            root.addComponent(UITransform).setContentSize(W, H);
+            root.addComponent(RenderRoot2D);
+            const cn = new Node('JuiceCam');
+            root.addChild(cn);
+            cn.setPosition(0, 0, 1000);
+            const cam = this.juiceCam = cn.addComponent(Camera);
+            cam.projection = Camera.ProjectionType.ORTHO;
+            cam.orthoHeight = H / 2;
+            cam.near = 1;
+            cam.far = 2000;
+            cam.visibility = JUICE_LAYER;
+            cam.priority = -10;
+            cam.clearColor = new Color(0, 0, 0, 0);
+            cam.clearFlags = Camera.ClearFlag.SOLID_COLOR;
+            cam.targetTexture = rt;
+        } else {
+            const st = this.splTex = new Texture2D();
+            st.image = new ImageAsset(this.game.spl);
+            ssf.texture = st;
+        }
         const sn = new Node('Splats');
         sn.layer = this.node.layer;
         n.addChild(sn);
@@ -544,7 +674,8 @@ export class Game extends Component {
         const ssp = this.splSp = sn.addComponent(Sprite);
         ssp.sizeMode = Sprite.SizeMode.CUSTOM;
         ssp.spriteFrame = ssf;
-        ssp.color = new Color(255, 255, 255, 217);
+        // 2D 画布里每笔已经是 72% 透明；显卡印章是不透明印的，所以整层一起打 72%×85%
+        ssp.color = new Color(255, 255, 255, this.game.jgpu ? 156 : 217);
         sn.getComponent(UITransform)!.setContentSize(W, H);
 
         const layer = (name: string, withTransform = false) => {

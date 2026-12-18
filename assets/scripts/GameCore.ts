@@ -23,45 +23,52 @@ const NATIVE=!!host.native;let NAT=[],NAT2=[],NAT3=[],SHK={x:0,y:0},splV=0,sprGe
 // 记录器：假装是一块 2D 画布，把画的路径（已经换算成屏幕坐标）记下来，交给 Game.ts 用 Cocos Graphics（GPU）画。
 // 粒子、灰尘、弹道点、翅膀、绳子、糊屏汁液这些原来的绘制代码不用改，画的时候把 C 换成它就行。
 // under = 物体下面，over = 物体上面（粒子），scr = 最上层（屏幕闪白、糊在镜头上的汁液）
-function mkRec(){const R={cmds:[],dots:[],el:null,m:[1,0,0,1,0,0],st:[],ga:1,fillStyle:'#000',strokeStyle:'#000',lineWidth:1,lineCap:'butt',lineJoin:'miter',font:'',textAlign:'left',textBaseline:'alphabetic',shadowBlur:0,shadowColor:'',shadowOffsetY:0,path:[],cur:null,
+// 记录器每帧要记几百个圆点：圆点对象、save 栈都循环复用，不每帧新建（手机上垃圾回收一来就卡一下）
+function mkRec(){const R={cmds:[],dots:[],dp:[],dn:0,sn:0,cx:0,cy:0,hc:false,el:null,m:[1,0,0,1,0,0],st:[],ga:1,fillStyle:'#000',strokeStyle:'#000',lineWidth:1,lineCap:'butt',lineJoin:'miter',font:'',textAlign:'left',textBaseline:'alphabetic',shadowBlur:0,shadowColor:'',shadowOffsetY:0,path:[],cur:null,
   get globalAlpha(){return this.ga},set globalAlpha(v){this.ga=v},
-  setTransform(a,b,c,d,e,f){this.m=[a,b,c,d,e,f]},
-  save(){this.st.push([this.m.slice(),this.ga,this.fillStyle,this.strokeStyle,this.lineWidth,this.lineCap,this.lineJoin])},
-  restore(){const s=this.st.pop();if(s){this.m=s[0];this.ga=s[1];this.fillStyle=s[2];this.strokeStyle=s[3];this.lineWidth=s[4];this.lineCap=s[5];this.lineJoin=s[6]}},
+  setTransform(a,b,c,d,e,f){const m=this.m;m[0]=a;m[1]=b;m[2]=c;m[3]=d;m[4]=e;m[5]=f},
+  nd(t,x,y,w,h,a,c,o){let d=this.dp[this.dn];if(!d)d=this.dp[this.dn]={};this.dn++;d.t=t;d.m=0;d.x=x;d.y=y;d.w=w;d.h=h;d.a=a;d.c=c;d.o=o;return d},
+  reset(){this.cmds=[];this.dots.length=0;this.dn=0;this.sn=0},
+  save(){let s=this.st[this.sn];if(!s)s=this.st[this.sn]=[[0,0,0,0,0,0]];this.sn++;const m=this.m,q=s[0];for(let i=0;i<6;i++)q[i]=m[i];s[1]=this.ga;s[2]=this.fillStyle;s[3]=this.strokeStyle;s[4]=this.lineWidth;s[5]=this.lineCap;s[6]=this.lineJoin},
+  restore(){if(!this.sn)return;const s=this.st[--this.sn];{const m=this.m,q=s[0];for(let i=0;i<6;i++)m[i]=q[i];this.ga=s[1];this.fillStyle=s[2];this.strokeStyle=s[3];this.lineWidth=s[4];this.lineCap=s[5];this.lineJoin=s[6]}},
   translate(x,y){const m=this.m;m[4]+=m[0]*x+m[2]*y;m[5]+=m[1]*x+m[3]*y},
   rotate(t){const m=this.m,c=Math.cos(t),s=Math.sin(t),a=m[0],b=m[1],cc=m[2],d=m[3];m[0]=a*c+cc*s;m[1]=b*c+d*s;m[2]=cc*c-a*s;m[3]=d*c-b*s},
   scale(x,y){const m=this.m;m[0]*=x;m[1]*=x;m[2]*=y;m[3]*=y},
   tx(x,y){const m=this.m;return (m[0]*x+m[2]*y+m[4])/SCL},ty(x,y){const m=this.m;return (m[1]*x+m[3]*y+m[5])/SCL},
   sf(){const m=this.m;return Math.sqrt(Math.abs(m[0]*m[3]-m[1]*m[2]))/SCL},
-  beginPath(){this.path=[];this.cur=null;this.el=null},
-  moveTo(x,y){this.path.push(0,this.tx(x,y),this.ty(x,y));this.cur=[x,y]},
-  lineTo(x,y){if(!this.cur)return this.moveTo(x,y);this.path.push(1,this.tx(x,y),this.ty(x,y));this.cur=[x,y]},
-  quadraticCurveTo(cx,cy,x,y){if(!this.cur)this.moveTo(cx,cy);this.path.push(2,this.tx(cx,cy),this.ty(cx,cy),this.tx(x,y),this.ty(x,y));this.cur=[x,y]},
+  beginPath(){this.path=[];this.hc=false;this.el=null},
+  moveTo(x,y){this.path.push(0,this.tx(x,y),this.ty(x,y));this.hc=true;this.cx=x;this.cy=y},
+  lineTo(x,y){if(!this.hc)return this.moveTo(x,y);this.path.push(1,this.tx(x,y),this.ty(x,y));this.cx=x;this.cy=y},
+  quadraticCurveTo(cx,cy,x,y){if(!this.hc)this.moveTo(cx,cy);this.path.push(2,this.tx(cx,cy),this.ty(cx,cy),this.tx(x,y),this.ty(x,y));this.cx=x;this.cy=y},
   closePath(){this.path.push(3)},
   ellipse(x,y,rx,ry,rot,a0,a1){const full=a1-a0>=6.28,lone=full&&!this.path.length,span=full?6.2832:a1-a0,n=Math.max(8,Math.min(32,Math.ceil(Math.max(rx,ry)*this.sf()*.9))),cr=Math.cos(rot),sr=Math.sin(rot);
-    for(let i=0;i<=n;i++){const t=a0+span*i/n,px=x+cr*rx*Math.cos(t)-sr*ry*Math.sin(t),py=y+sr*rx*Math.cos(t)+cr*ry*Math.sin(t);if(i===0&&!this.cur)this.moveTo(px,py);else this.lineTo(px,py)}if(full)this.closePath();
+    for(let i=0;i<=n;i++){const t=a0+span*i/n,px=x+cr*rx*Math.cos(t)-sr*ry*Math.sin(t),py=y+sr*rx*Math.cos(t)+cr*ry*Math.sin(t);if(i===0&&!this.hc)this.moveTo(px,py);else this.lineTo(px,py)}if(full)this.closePath();
     if(lone){const m=this.m,k=this.sf();this.el={x:this.tx(x,y),y:this.ty(x,y),w:2*rx*k,h:2*ry*k,a:Math.atan2(m[1],m[0])+rot,n:this.path.length,fi:-1}}},
   arc(x,y,r,a0,a1){this.ellipse(x,y,r,r,0,a0,a1)},
   rect(x,y,w,h){this.moveTo(x,y);this.lineTo(x+w,y);this.lineTo(x+w,y+h);this.lineTo(x,y+h);this.closePath()},
   // 单独一个整圆/椭圆：不走 Graphics（JS 里拆三角形太慢），记成圆点精灵 {x,y,w,h,a 弧度,c 颜色,o 透明度}
   isEl(){const e=this.el;return e&&e.n===this.path.length},
   // 贴图精灵：t = 画布（不写就是白圆），中心 (x,y)、宽高 w,h（都是世界坐标，这里换成屏幕坐标）
-  img(t,x,y,w,h,col='#fff'){const m=this.m,k=this.sf();this.dots.push({t,x:this.tx(x,y),y:this.ty(x,y),w:w*k,h:h*k,a:Math.atan2(m[1],m[0]),c:col,o:this.ga})},
+  img(t,x,y,w,h,col='#fff'){const m=this.m,k=this.sf();this.dots.push(this.nd(t,this.tx(x,y),this.ty(x,y),w*k,h*k,Math.atan2(m[1],m[0]),col,this.ga))},
   box(x,y,w,h,col){if(w>0&&h>0)this.img(SQ,x+w/2,y+h/2,w,h,col)},
   fill(){if(typeof this.fillStyle!=='string'||!this.path.length)return;const e=this.el;
-    if(this.isEl()){e.fi=this.dots.length;e.fo=this.ga;this.dots.push({x:e.x,y:e.y,w:e.w,h:e.h,a:e.a,c:this.fillStyle,o:this.ga});return}
+    if(this.isEl()){e.fi=this.dots.length;e.fo=this.ga;this.dots.push(this.nd(null,e.x,e.y,e.w,e.h,e.a,this.fillStyle,this.ga));return}
     this.cmds.push({p:this.path,f:this.fillStyle,a:this.ga})},
   stroke(){if(typeof this.strokeStyle!=='string'||!this.path.length)return;const e=this.el;
     // 先填色再描边的圆：拆成底下一个描边色的大圆 + 上面缩小一圈的填色圆
     const L=this.dots[this.dots.length-1];
     if(this.isEl()&&L&&!L.t&&!L.m&&L.o===this.ga&&Math.abs(L.x-e.x)<.01&&Math.abs(L.y-e.y)<.01&&Math.abs(L.w-e.w)<.01&&Math.abs(L.h-e.h)<.01){const lw=this.lineWidth*this.sf(),d=L;d.m=1;
-      this.dots.splice(this.dots.length-1,0,{x:e.x,y:e.y,w:e.w+lw,h:e.h+lw,a:e.a,c:this.strokeStyle,o:this.ga});d.w=Math.max(0,d.w-lw);d.h=Math.max(0,d.h-lw);this.el=null;return}
+      this.dots.splice(this.dots.length-1,0,this.nd(null,e.x,e.y,e.w+lw,e.h+lw,e.a,this.strokeStyle,this.ga));d.w=Math.max(0,d.w-lw);d.h=Math.max(0,d.h-lw);this.el=null;return}
     this.cmds.push({p:this.path,s:this.strokeStyle,a:this.ga,w:this.lineWidth*this.sf(),cap:this.lineCap,join:this.lineJoin})},
   fillRect(x,y,w,h){this.beginPath();this.rect(x,y,w,h);this.fill()},strokeRect(x,y,w,h){this.beginPath();this.rect(x,y,w,h);this.stroke()},
   clearRect(){},clip(){},setLineDash(){},fillText(){},strokeText(){},drawImage(){},measureText(){return {width:0}}};return R}
 const REC=NATIVE?{under:mkRec(),over:mkRec(),scr:mkRec()}:null;
 // 圆点精灵共用的一张白色圆贴图（染色、拉伸后当粒子/弹道点/飞虫翅膀用）
 const DOT=NATIVE?document.createElement('canvas'):null;if(DOT){DOT.width=DOT.height=64;const g=DOT.getContext('2d');g.fillStyle='#fff';g.beginPath();g.arc(32,32,31,0,7);g.fill();DOT.__keep=1}
+// 带黑边的白圆：染色后就是“彩色圆 + 深色描边”，粒子一个精灵搞定（原来描边、填色各一个）
+const RDOT=NATIVE?document.createElement('canvas'):null;if(RDOT){RDOT.width=RDOT.height=64;const g=RDOT.getContext('2d');g.fillStyle='#17110f';g.beginPath();g.arc(32,32,31,0,7);g.fill();g.fillStyle='#fff';g.beginPath();g.arc(32,32,25,0,7);g.fill();RDOT.__keep=1}
+// 汁液用 GPU 印章画（Game.ts 用 RenderTexture 把这些圆点/方块印到一张显卡贴图上），不再画进 2D 画布再上传
+const JGPU=NATIVE&&host.juiceGPU!==false;let STP=[],SPCLR=1;
 const SQ=NATIVE?document.createElement('canvas'):null;if(SQ){SQ.width=SQ.height=8;const g=SQ.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,8,8);SQ.__keep=1}
 // 世界坐标 → 画布像素的矩阵（含慢镜头放大，shake=true 再加屏幕震动），和 drawWorld 里给主画布设的一样
 function worldM(shake){const z=S&&S.zoom&&S.zk>.004?1+.32*S.zk:1,c=z!==1?S.zoom:{x:0,y:0},s=shake?SHK:{x:0,y:0};
@@ -171,9 +178,10 @@ function build(f,ammo,i=-1){
   for(const r of roots)for(const b of Composite.allBodies(engine.world))if(b.g.kind==='block'&&Math.hypot(b.position.x-r.position.x,b.position.y-r.position.y)<270)b.g.vine=r;
   S={lv:i,boss:null,ammo:ammo.slice(),sel:0,nd:0,fly:[],lens:[],drips:[],pops:[],tot:0,stop:0,comboT:0,state:'aim',settle:50,cur:null,ft:0,hitT:-1,fx:[],trail:[],last:[],drag:null,winT:0,wt:0,calm:0,over:false,t:0,
     ropes,stains:[],score:0,kills:0,slow:0,zoom:null,zk:0,flash:0};
-  dead.clear();booms=[];UI={mode:'play'};sg.clearRect(0,0,W,H);SPQ.clear();SPRB={};splV++;SPD=[0,0,W,H];SPN=0;sprGen++;if(hasBoss)mkBoss(hasBoss);
+  dead.clear();booms=[];UI={mode:'play'};sg.clearRect(0,0,W,H);SPQ.clear();STP=[];SPCLR=1;LIVE={};SPRB={};splV++;SPD=[0,0,W,H];SPN=0;sprGen++;if(hasBoss)mkBoss(hasBoss);
   // 开局先悄悄把物理跑 3 秒，让堆起来的东西自己落稳（这段时间碰撞不算伤害），免得玩家还没开炮炸药就被压爆
   for(let n=0;n<180;n++)Engine.update(engine,DT);
+  warm();
 }
 const bodies=()=>Composite.allBodies(engine.world);
 const targets=()=>bodies().filter(b=>b.g.kind==='target');
@@ -205,16 +213,27 @@ function hurt(b,d,why){const g=b.g;if((g.kind!=='block'&&g.kind!=='target'&&g.ki
   g.hp-=d;g.flash=.18;g.last=why;g.hitT=S.t;if(g.hp<=0){if(g.kind==='target'&&why==='boom'&&!dead.has(b))S.nd++;dead.add(b)}}
 function ignite(b){const g=b.g;if(g.gone||g.burn||wrapped(g)||g.shut)return;if(g.kind==='target'||g.kind==='root'||(g.kind==='block'&&MAT[g.m].burn)){g.frozen=0;g.burn=1}}
 function freeze(b){const g=b.g;if(g.gone||g.m==='wt'||g.shut)return;if(g.kind==='target'||g.kind==='root'||g.kind==='block'){g.burn=0;g.frozen=720}}
-function puff(x,y,col,n,sp){for(let i=0;i<n;i++){const a=Math.random()*6.28,v=sp*(.3+Math.random());S.fx.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-1,life:.5+Math.random()*.4,col,r:2+Math.random()*4})}}
-function chips(x,y,col,n){for(let i=0;i<n;i++){const a=Math.random()*6.28,v=2+Math.random()*4;S.fx.push({sq:1,x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-2.5,life:.5+Math.random()*.4,col,r:2+Math.random()*2.5})}}
+// 同时存在的粒子上限：手机上一次大爆炸能喷出 600 多个，每个都是一个精灵
+const FXMAX=NATIVE?260:750;
+function puff(x,y,col,n,sp){for(let i=0;i<n&&S.fx.length<FXMAX;i++){const a=Math.random()*6.28,v=sp*(.3+Math.random());S.fx.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-1,life:.5+Math.random()*.4,col,r:2+Math.random()*4})}}
+function chips(x,y,col,n){for(let i=0;i<n&&S.fx.length<FXMAX;i++){const a=Math.random()*6.28,v=2+Math.random()*4;S.fx.push({sq:1,x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-2.5,life:.5+Math.random()*.4,col,r:2+Math.random()*2.5})}}
 // 爆浆：汁液飞溅出去，落到哪儿就在背景上留下一摊（画在一张单独的图层上，整关都不消失）
 const SPL=document.createElement('canvas');SPL.width=W;SPL.height=H;const sg=SPL.getContext('2d');
 // 汁液图层这次改了哪一块（只上传这一块，不用每次传整张 540x960）
 // 汁液图层的画画请求先按颜色排队（流完的汁线、地上的水洼、溅点），每帧末尾每种颜色只 fill 一次。
 // 微信里 2D 画布每次调用都要过一层桥，一帧几十次 stroke/fill 很慢
 const SPQ=new Map();
+// 印章：t=0 方块 1 圆（椭圆），x/y 中心，w/h 宽高，a 角度（弧度），c 颜色。全不透明印上去，整层再统一 72% 透明
+function stp(t,x,y,w,h,a,c){STP.push({t,x,y,w,h,a,c})}
+// 显卡汁液模式：正在流的汁线不再当精灵画，而是边流边把新流出来的那一段印进汁液层（d.sy = 已经印到哪了）。
+// 每帧只印一半的汁线（单双号轮流），印章数量再减半；流完时 dripStp 把剩下的补齐
+let DRF=0;
+function dripStp(d){const y0=d.sy==null?d.y0:d.sy;if(d.y>y0+.5){stp(0,d.x,(y0+d.y)/2,d.w,d.y-y0+1,0,d.col);d.sy=d.y}}
+function dripsStamp(){if(!JGPU||!S)return;DRF^=1;const a=S.drips;for(let i=DRF;i<a.length;i+=2)dripStp(a[i])}
 function spq(col,sh){let a=SPQ.get(col);if(!a)SPQ.set(col,a=[]);a.push(sh)}
-function spFlush(){if(!SPQ.size)return;sg.globalAlpha=.72;
+function spFlush(){if(!SPQ.size)return;
+  if(JGPU){for(const [col,a] of SPQ)for(const q of a){if(q[0]===0)stp(0,q[1]+q[3]/2,q[2]+q[4]/2,q[3],q[4],0,col);else if(q[0]===1)stp(1,q[1],q[2],q[3]*2,q[3]*2,0,col);else stp(1,q[1],q[2],q[3]*2,q[4]*2,0,col)}SPQ.clear();return}
+  sg.globalAlpha=.72;
   for(const [col,a] of SPQ){sg.fillStyle=col;sg.beginPath();
     for(const q of a){if(q[0]===0)sg.rect(q[1],q[2],q[3],q[4]);else if(q[0]===1){sg.moveTo(q[1]+q[3],q[2]);sg.arc(q[1],q[2],q[3],0,6.2832)}else{sg.moveTo(q[1]+q[3],q[2]);sg.ellipse(q[1],q[2],q[3],q[4],0,0,6.2832)}}
     sg.fill()}
@@ -226,6 +245,7 @@ function splat(x,y,r,col,big){splV++;sdirty(x-r*4.6-2,y-r*4.6-2,x+r*4.6+2,y+r*4.
   // 落在地上的摊成一片扁的水洼；溅在半空（背景墙上）的会往下流
   if(y>=G-4)spq(col,[2,x,y,r*1.9,r*.6]);else{spq(col,[1,x,y,r]);
     for(let i=0,n=big?7+(Math.random()*5|0):1+(Math.random()*2|0);i<n&&S.drips.length<DRIPMAX;i++)S.drips.push({x:x+(Math.random()-.5)*r*1.8,y:y+r*.3,y0:y+r*.3,v:.6+Math.random()*1.7,left:(big?70:25)+Math.random()*(big?230:90),w:1.6+Math.random()*Math.min(6,r*.26),col,ph:Math.random()*6})}
+  if(big&&JGPU){for(let i=0;i<16;i++){const a=Math.random()*6.28,d=r*(1.1+Math.random()*2.2),rr=r*(.14+Math.random()*.3),ex=x+Math.cos(a)*d,ey=y+Math.sin(a)*d;stp(0,(x+ex)/2,(y+ey)/2,d,rr,a,col);stp(1,ex,ey,rr*2.6,rr*2.6,0,col)}return}
   if(big){spFlush();sg.globalAlpha=.72;sg.fillStyle=sg.strokeStyle=col;sg.lineCap='round'}
   if(big)for(let i=0;i<16;i++){const a=Math.random()*6.28,d=r*(1.1+Math.random()*2.2),rr=r*(.14+Math.random()*.3);sg.lineWidth=rr;sg.beginPath();sg.moveTo(x,y);sg.lineTo(x+Math.cos(a)*d,y+Math.sin(a)*d);sg.stroke();sg.beginPath();sg.arc(x+Math.cos(a)*d,y+Math.sin(a)*d,rr*1.3,0,7);sg.fill()}}
 // "喷到屏幕上"：一团汁液朝镜头飞过来（越飞越大，影子越靠越近），啪地糊在屏幕玻璃上，带高光和投影，然后慢慢往下淌、淡出
@@ -243,7 +263,7 @@ function lensBody(l,x,y,a,sc){const R=l.R,sh=(ox,oy)=>blob(l.pts.map(q=>[x+ox+q[
   sh(0,0);C.fillStyle=l.col;C.fill();C.strokeStyle=l.dk;C.lineWidth=3;C.stroke();
   for(const q of l.sats){dot(x+q[0]+3,y+q[1]+5,q[2],'rgba(0,0,0,.25)');dot(x+q[0],y+q[1],q[2],l.col);dot(x+q[0]-q[2]*.3,y+q[1]-q[2]*.3,q[2]*.3,'rgba(255,255,255,.65)')}
   C.beginPath();C.ellipse(x-R*.2,y-R*.24,R*.25,R*.12,-.6,0,7);C.fillStyle='rgba(255,255,255,.55)';C.fill();dot(x+R*.2,y+R*.12,R*.07,'rgba(255,255,255,.5)')}
-function goo(x,y,col,n,sp=7){for(let i=0;i<n&&S.fx.length<750;i++){const a=Math.random()*6.28,v=sp*(.25+Math.random());S.fx.push({go:1,x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-3,life:.5+Math.random()*.7,col,r:2.5+Math.random()*5})}}
+function goo(x,y,col,n,sp=7){for(let i=0;i<n&&S.fx.length<FXMAX;i++){const a=Math.random()*6.28,v=sp*(.25+Math.random());S.fx.push({go:1,x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-3,life:.5+Math.random()*.7,col,r:2.5+Math.random()*5})}}
 function kill(b){if(b.g.gone)return;b.g.gone=1;Composite.remove(engine.world,b)}
 // [爆炸半径, 伤害]
 const BM={sugar:[86,54],chili:[86,54],mini:[60,30],guided:[110,70],melon:[138,95],fire:[70,14],frost:[110,0],drill:[100,62],tnt:[138,95],oil:[115,60]};
@@ -673,7 +693,22 @@ function tend(n,a0,da,r,l,tt,col,tip,lw){for(let i=0;i<n;i++){const a=a0+i*da,w=
 let SPRB={};const BPAD=9;
 function mkBlk(g,key,bq=0){const w=g.w+BPAD*2,h=g.h+BPAD*2,c=document.createElement('canvas');c.width=Math.ceil(w*SCL);c.height=Math.ceil(h*SCL);const o=C;C=c.getContext('2d');C.scale(SCL,SCL);HALO=true;
   drawBody({g:{kind:'block',m:g.m,w:g.w,h:g.h,seed:g.seed,hp:g.hp<g.max*.6?0:g.max,max:g.max,vine:wrapped(g)?g.vine:null,frozen:g.frozen>0?1:0,burn:bq*.65/4*160},position:{x:w/2,y:h/2},angle:0,velocity:{x:0,y:0}});HALO=false;C=o;return SPRB[key]=c}
-function drawBody(b){const n=NAT.length;drawBody0(b);if(NATIVE&&C===ctx&&NAT.length===n&&b.g.kind!=='boss')CVU=1}
+// 活画布：一直在动、没法缓存的东西（Boss、巨兽、触手、着火/冰冻/受击的物体）各画进自己的小画布，
+// 当成一个精灵交出去。原来它们画在整张主画布上，一出现就得每帧把 540×960 整张传给显卡。
+// every = 隔几帧重画一次（Boss 站着不动，隔一帧画一次看不出来）
+let LIVE={};
+function liveSpr(key,x0,y0,w,h,fn,every){if(!NATIVE||C!==ctx){fn();return true}
+  x0=Math.floor(x0);y0=Math.floor(y0);w=Math.ceil(w);h=Math.ceil(h);let L=LIVE[key];
+  if(!L||L.w<w||L.h<h){const c=document.createElement('canvas'),cw=Math.max(w,L?L.w:0),ch=Math.max(h,L?L.h:0);c.width=Math.ceil(cw*SCL);c.height=Math.ceil(ch*SCL);c.__v=0;L=LIVE[key]={c,g:c.getContext('2d'),w:cw,h:ch,n:0,x0,y0}}
+  if(L.n++%(every||1)===0){const o=C,oh=HALO;C=L.g;HALO=true;C.setTransform(1,0,0,1,0,0);C.clearRect(0,0,L.c.width,L.c.height);C.setTransform(SCL,0,0,SCL,-x0*SCL,-y0*SCL);C.lineCap=C.lineJoin='round';
+    try{fn()}finally{C=o;HALO=oh}L.c.__v++;L.x0=x0;L.y0=y0;NAT.push({c:L.c,x:L.x0+L.w/2,y:L.y0+L.h/2,a:0,w:L.w,h:L.h});return true}
+  NAT.push({c:L.c,x:L.x0+L.w/2,y:L.y0+L.h/2,a:0,w:L.w,h:L.h});return false}
+// 能直接用缓存图的物体（和 drawBody0 里走缓存的条件一致）
+function cachedBody(g){return STK[g.kind]!=null||(g.kind==='block'&&!(g.flash>0))||(g.kind==='target'&&SPR_OK[g.t]&&!g.burn&&!(g.frozen>0)&&!(g.flash>0))}
+function drawBody(b){const g=b.g;if(!NATIVE||C!==ctx||g.kind==='boss'){drawBody0(b);return}
+  if(cachedBody(g)){const n=NAT.length;drawBody0(b);if(NAT.length===n)CVU=1;return}
+  const p=b.position,hs=(g.r?g.r*2.2:Math.hypot(g.w||0,g.h||0)*.6)+26;
+  liveSpr('b'+b.id,p.x-hs,p.y-hs-40,hs*2,hs*2+40,()=>drawBody0(b),1)}
 // 固定形状的东西（木架、墙/闸门、路沿、弹板）：按"种类 × 尺寸 × 抖动帧"缓存成图。木架的腿往下多伸 26
 const STK={shelf:26,wall:0,curb:0,bounce:0};
 function stImg(g,key){const P=9,ext=STK[g.kind],w=g.w+P*2,h=g.h+ext+P*2,c=document.createElement('canvas');c.width=Math.ceil(w*SCL);c.height=Math.ceil(h*SCL);const o=C;C=c.getContext('2d');C.scale(SCL,SCL);HALO=true;
@@ -785,6 +820,25 @@ let WGC=null;
 function wingImg(){if(WGC)return WGC;const a=16,b=6,P=2,c=document.createElement('canvas');c.width=Math.ceil((a+P)*2*SCL);c.height=Math.ceil((b+P)*2*SCL);const o=C;C=c.getContext('2d');C.scale(SCL,SCL);
   try{C.beginPath();C.ellipse(a+P,b+P,a,b,0,0,7);C.fillStyle='rgba(200,250,255,.55)';C.fill();C.strokeStyle=INK;C.lineWidth=1.6;C.stroke()}finally{C=o}
   c.kx=(a+P)/a;c.ky=(b+P)/b;c.__keep=1;return WGC=c}
+// 折线用方块 + 圆点精灵画（原生模式下代替 Graphics 的 stroke，圆头圆角）：P = [x0,y0,x1,y1,...]
+function segs(P,lw,col){for(let i=0;i+3<P.length;i+=2){const x0=P[i],y0=P[i+1],x1=P[i+2],y1=P[i+3],L=Math.hypot(x1-x0,y1-y0);if(L>.01){C.save();C.translate((x0+x1)/2,(y0+y1)/2);C.rotate(Math.atan2(y1-y0,x1-x0));C.box(-L/2,-lw/2,L,lw,col);C.restore()}}
+  for(let i=0;i<P.length;i+=2)dot(P[i],P[i+1],lw/2,col)}
+// 开局预热：这一关会用到的方块、植物缓存图（原生模式只有 BO=0 一份）、爆炸星、准星、翅膀先画好，
+// Game.ts 再顺手把它们传给显卡。不然每样东西第一次出现的那一帧要现画现传，会顿一下
+let WARM=[];
+function warm(){if(!NATIVE)return;const ob=BO,o=C;WARM=[];
+  try{C=ctx;for(BO=0;BO<1;BO++)for(const b of bodies()){const g=b.g;let key;
+    if(STK[g.kind]!=null){key=g.kind+'|'+g.w+'|'+g.h+'|'+(g.gate?1:0)+'|'+BO;if(!SPRB[key])WARM.push(stImg(g,key))}
+    else if(g.kind==='block'){key=g.m+'|'+g.w+'|'+g.h+'|'+g.seed+'|'+BO+(wrapped(g)?'v':'');if(!SPRB[key])WARM.push(mkBlk(g,key,0))}
+    else if(g.kind==='target'&&SPR_OK[g.t]){const hs=g.r*2+8;for(const hurt of [false,true]){key=g.t+BO+(hurt?'h':'');if(!SPR[key])WARM.push(SPR[key]=mkSpr(g,hs,hurt))}}}}
+  finally{BO=ob;C=o}
+  for(const ice of [0,1])for(let i=0;i<4;i++)WARM.push(starImg(ice,i*.157+.01));WARM.push(crossImg(),wingImg(),RDOT);
+  // 爆炸时会冒出来的飘字也先做好（第一次现做一张字图在手机上要好几毫秒，一次爆炸能冒好几句）
+  const Y='#f2d23a',tw=(t,sz,c)=>WARM.push(txtImg(t,sz||26,c||Y,6));
+  for(const t of ['消灭!','碎了!','轰!','砰!','着火!','断!'].concat(Object.values(WHY)))tw(t);tw('孢子!',20,Y);tw('藤蔓断了!',24,'#a8dc6c');tw('吞了!',26,'#ff7b8f');tw('弱点!',22,'#fff06a');tw('拍飞!',28,'#ff7ad8');tw('冻住!',26,'#bfe9f7');
+  for(const k in COMBO){tw(COMBO[k],38,'#ff3b2e');tw(COMBO[k],46,'#ff3b2e')}
+  for(let n=2;n<=12;n++)tw('一锅端 ×'+n,n>=10?48:38,'#fff');
+  for(let n=3;n<=15;n++)WARM.push(txtImg('×'+n+' 连杀',34,'#ff3b2e',7))}
 // 小准星缓存：R=20 画一次（红圈 + 十字），k = 图宽 / (2R)
 let CRC=null;
 function crossImg(){if(CRC)return CRC;const R=20,S2=(R+3)*2,c=document.createElement('canvas');c.width=c.height=Math.ceil(S2*SCL);const o=C;C=c.getContext('2d');C.scale(SCL,SCL);
@@ -835,17 +889,21 @@ function lnImg(key,w,h,fn){let c=LNC[key];if(c)return c;c=document.createElement
 function launcherNative(T,ang,chg,kx,pul){const b=lnImg('b'+BO,LB.w,LB.h,()=>{C.translate(-LB.x0,-LB.y0);drawLauncher('base',T,0,0,0,.8)});NAT.push({c:b,x:LB.x0+LB.w/2,y:LB.y0+LB.h/2,a:0,w:LB.w,h:LB.h});
   const cb=Math.round(chg*5)/5,r=lnImg('r'+BO+'|'+cb,LBW,LBH,()=>drawLauncher('barrel',T,0,cb,0,.8)),cx=LBW/2-LBX-kx;NAT.push({c:r,x:OX+4+Math.cos(ang)*cx,y:OY+2+Math.sin(ang)*cx,a:ang,w:LBW,h:LBH});
   onRec('over',true,()=>drawLauncher('over',T,ang,chg,kx,pul))}
-function drawWorld(){BO=(performance.now()/170|0)%3;C=ctx;const T=performance.now()/1000;
-  C.setTransform(1,0,0,1,0,0);C.clearRect(0,0,cv.width,cv.height);NAT=[];NAT2=[];NAT3=[];SHK={x:0,y:0};CVU=0;if(REC)for(const k in REC){REC[k].cmds=[];REC[k].dots=[]}
+// 蜡笔抖动：网页原型里每 170ms 换一种笔触（BO=0/1/2），缓存图就得各存 3 份。
+// 原生模式只存 1 份（BO 固定 0），抖动改成每个物体每 170ms 轻轻挪半个像素、转一点点（见 boil）
+let BOF=0;
+function boil(){for(let i=0;i<NAT.length;i++){const d=NAT[i],k=i*7+BOF*5;d.x+=((k%3)-1)*.45;d.y+=(((k>>1)%3)-1)*.45;d.a+=(((i*5+BOF)%3)-1)*.006}}
+function drawWorld(){BOF=(performance.now()/170|0)%3;BO=NATIVE?0:BOF;C=ctx;const T=performance.now()/1000;
+  C.setTransform(1,0,0,1,0,0);C.clearRect(0,0,cv.width,cv.height);NAT=[];NAT2=[];NAT3=[];SHK={x:0,y:0};CVU=0;if(REC)for(const k in REC)REC[k].reset()
   // 首页/关于页整屏盖着首页背景图，底下的世界看不见，不画
   if((UI.mode==='home'||UI.mode==='about')&&homeBg)return;
   WT();
   if(S&&S.zoom){S.zk+=((S.slow>0?1:0)-S.zk)*.12;if(S.zk>.004){const z=1+.32*S.zk;C.translate(S.zoom.x,S.zoom.y);C.scale(z,z);C.translate(-S.zoom.x,-S.zoom.y)}}
   if(!S)return;INW=1;
   // 汁液往下流：每帧把流过的一小段画进汁液图层（留下痕迹），越流越慢，流到地面摊成水洼
-  if(NATIVE)onRec('under',false,()=>{C.globalAlpha=.61;for(const d of S.drips)C.box(d.x-d.w/2,d.y0,d.w,d.y-d.y0,d.col);C.globalAlpha=1});
+  if(NATIVE&&!JGPU)onRec('under',false,()=>{C.globalAlpha=.61;for(const d of S.drips)C.box(d.x-d.w/2,d.y0,d.w,d.y-d.y0,d.col);C.globalAlpha=1});
   C.globalAlpha=.85;if(!NATIVE)C.drawImage(SPL,0,0,W,H);
-  onRec('over',false,()=>{C.globalAlpha=.85;for(const d of S.drips){if(NATIVE){C.img(DOT,d.x,d.y,d.w*1.9,d.w*2.5,d.col);continue}C.beginPath();C.ellipse(d.x,d.y,d.w*.95,d.w*1.25,0,0,7);C.fillStyle=d.col;C.fill()}});C.globalAlpha=1;
+  if(!JGPU)onRec('over',false,()=>{C.globalAlpha=.85;for(const d of S.drips){if(NATIVE){C.img(DOT,d.x,d.y,d.w*1.9,d.w*2.5,d.col);continue}C.beginPath();C.ellipse(d.x,d.y,d.w*.95,d.w*1.25,0,0,7);C.fillStyle=d.col;C.fill()}});C.globalAlpha=1;
   onRec('over',false,()=>{for(let i=0;i<34;i++)dot((i*137.5+T*(8+i%5*4))%W,(i*71.3+T*(14+i%7*5))%G,1.2+i%3*.6,'rgba(25,15,15,.55)');
   for(let i=0;i<14;i++)dot((i*211+Math.sin(T+i)*24+W)%W,G-((i*53+T*(18+i%4*8))%G),1.6,'rgba(255,180,70,.85)')});
   if(S.shake>0){SHK={x:(Math.random()-.5)*8*S.shake/.3,y:(Math.random()-.5)*8*S.shake/.3};C.translate(SHK.x,SHK.y)}
@@ -853,14 +911,14 @@ function drawWorld(){BO=(performance.now()/170|0)%3;C=ctx;const T=performance.no
   const p=pull(),sx=OX,sy=OY;
   for(const s of S.stains){C.globalAlpha=.5;wcirc(s.x,s.y,s.r,s.sd,5);C.fillStyle=s.c;C.fill();for(let i=0;i<5;i++)dot(s.x+Math.cos(i*1.3+s.sd)*s.r*1.45,s.y+Math.sin(i*1.3+s.sd)*s.r*1.45,2+i%3,s.c);C.globalAlpha=1}
   C.lineCap='round';
-  onRec('under',true,()=>{for(const b of bodies())if(wrapped(b.g)){const a=b.g.vine.position,q=b.position;for(const [lw,c] of [[5,INK],[2.2,'#e04aa8']]){C.beginPath();C.moveTo(a.x,a.y);C.quadraticCurveTo((a.x+q.x)/2,Math.max(a.y,q.y)+30,q.x,q.y);C.strokeStyle=c;C.lineWidth=lw;C.stroke()}}
-  for(const r of S.ropes){const a=r.c.pointA,q=r.cut?{x:a.x+3,y:a.y+16}:att(r);C.beginPath();C.moveTo(a.x,a.y);C.lineTo(q.x,q.y);C.strokeStyle=INK;C.lineWidth=4.4;C.stroke();C.strokeStyle='#d9b06a';C.lineWidth=1.8;C.stroke();wrect(a.x-9,a.y-5,18,8,83,.5);ink('#394353',1.8)}});
-  if(S.boss){CVU=1;drawBoss(T)}
-  if(S.gun&&S.gun.bs){CVU=1;drawWalker(T)}
+  onRec('under',true,()=>{for(const b of bodies())if(wrapped(b.g)){const a=b.g.vine.position,q=b.position;if(NATIVE){const P=[],mx=(a.x+q.x)/2,my=Math.max(a.y,q.y)+30;for(let i=0;i<=8;i++){const u=i/8,v=1-u;P.push(v*v*a.x+2*u*v*mx+u*u*q.x,v*v*a.y+2*u*v*my+u*u*q.y)}segs(P,5,INK);segs(P,2.2,'#e04aa8');continue}for(const [lw,c] of [[5,INK],[2.2,'#e04aa8']]){C.beginPath();C.moveTo(a.x,a.y);C.quadraticCurveTo((a.x+q.x)/2,Math.max(a.y,q.y)+30,q.x,q.y);C.strokeStyle=c;C.lineWidth=lw;C.stroke()}}
+  for(const r of S.ropes){const a=r.c.pointA,q=r.cut?{x:a.x+3,y:a.y+16}:att(r);if(NATIVE){const P=[a.x,a.y,q.x,q.y];segs(P,4.4,INK);segs(P,1.8,'#d9b06a');C.img(lnImg('anchor',24,14,()=>{wrect(3,3,18,8,83,.5);ink('#394353',1.8)}),a.x,a.y,24,14);continue}C.beginPath();C.moveTo(a.x,a.y);C.lineTo(q.x,q.y);C.strokeStyle=INK;C.lineWidth=4.4;C.stroke();C.strokeStyle='#d9b06a';C.lineWidth=1.8;C.stroke();wrect(a.x-9,a.y-5,18,8,83,.5);ink('#394353',1.8)}});
+  if(S.boss){if(NATIVE){const R=BOSS.R*1.9;const B=S.boss,x0=BOSS.x-R-20;if(!liveSpr('boss',x0,BOSS.y-R-20,Math.min(R*2+60,W+10-x0),G+12-(BOSS.y-R-20),()=>drawBoss(T),2)){if(B.flash>0)B.flash-=1/60;if(B.roar>0)B.roar-=1/60}}else drawBoss(T)}
+  if(S.gun&&S.gun.bs){if(NATIVE){const b=S.gun.bs,y=wkY(b);liveSpr('walker',b.x-280,y-150,560,Math.max(G+16,y+120)-(y-150),()=>drawWalker(T),1)}else drawWalker(T)}
   for(const b of bodies())if(b.g.kind!=='ground'){
     if(b.g.fly)onRec('under',true,()=>{{const r=b.g.r,fl=Math.sin(T*22+b.g.fly.ph)*.5;for(const k of [-1,1]){if(NATIVE){const c=wingImg();C.save();C.translate(b.position.x+k*r*.95,b.position.y-r*.35);C.rotate(k*(fl-.5));C.img(c,0,0,r*1.6*c.kx,r*.6*c.ky);C.restore();continue}C.beginPath();C.ellipse(b.position.x+k*r*.95,b.position.y-r*.35,r*.8,r*.3,k*(fl-.5),0,7);C.fillStyle='rgba(200,250,255,.55)';C.fill();C.strokeStyle=INK;C.lineWidth=1.6;C.stroke()}}});
     drawBody(b)}
-  if(S.boss){CVU=1;drawTent(T)}
+  if(S.boss){if(NATIVE){const B=S.boss,x0=Math.min(320,B.tx-B.sr)-40,y0=Math.min(560,B.ty-B.sr)-50,x1=Math.max(380,B.tx+B.sr)+40,y1=Math.max(700,B.ty+B.sr)+60;liveSpr('tent',x0,y0,x1-x0,y1-y0,()=>drawTent(T),1)}else drawTent(T)}
   if(S.gun)for(const q of S.gun.bul)drawShot('sugar',q.x,q.y,Math.atan2(q.vy,q.vx),GUN.r,1);   // 小号火箭弹
   const ang=p&&p.l>CANCEL_R?Math.atan2(-p.dy,-p.dx):(S.ang==null?-1.1:S.ang);S.ang=ang;const rec=p?p.l/PMAX*10:0;
   // —— 悬浮导弹车（未来风）：能量平台 + 悬浮底盘 + 电磁发射舱；蓄力越满，线圈和炮口越亮（画法见 drawLauncher）
@@ -888,7 +946,7 @@ function drawWorld(){BO=(performance.now()/170|0)%3;C=ctx;const T=performance.no
     for(const [col,lw] of [[INK,o.hit?7:5],[o.hit?'#ffe14a':'#fff',o.hit?3.5:2.5]]){C.beginPath();C.arc(hx,hy,R,0,7);C.strokeStyle=col;C.lineWidth=lw;C.stroke()}});
   onRec('over',true,()=>{for(let i=S.fx.length-1;i>=0;i--){const f=S.fx[i];if(f.life<=0)continue;
     if(f.sp){C.globalAlpha=Math.min(1,f.life*4);const L=Math.hypot(f.vx,f.vy)*1.6+2;C.save();C.translate(f.x-f.vx*.8,f.y-f.vy*.8);C.rotate(Math.atan2(f.vy,f.vx));C.box(-L/2,-1,L,2,f.col);C.restore();C.globalAlpha=1}
-    else if(f.go&&NATIVE){const ry=f.r*(1+Math.min(.8,Math.abs(f.vy)*.06));C.img(DOT,f.x,f.y,f.r*2+2.6,ry*2+2.6,INK);C.img(DOT,f.x,f.y,f.r*2-1.3,ry*2-1.3,f.col)}
+    else if(f.go&&NATIVE){const ry=f.r*(1+Math.min(.8,Math.abs(f.vy)*.06));C.img(RDOT,f.x,f.y,f.r*2+2,ry*2+2,f.col)}
     else if(f.go){C.beginPath();C.ellipse(f.x,f.y,f.r,f.r*(1+Math.min(.8,Math.abs(f.vy)*.06)),0,0,7);C.fillStyle=f.col;C.fill();C.strokeStyle=INK;C.lineWidth=1.3;C.stroke()}
     else if(f.fl){const k=Math.min(1,f.life*2.5);dot(f.x,f.y,f.r*k+1,'rgba(240,96,30,.85)');dot(f.x,f.y+1,f.r*k*.55,'#ffd65c')}
     else if(f.sq){C.globalAlpha=Math.min(1,f.life*2);C.save();C.translate(f.x,f.y);C.rotate(f.life*9);if(NATIVE){C.box(-f.r-.6,-f.r-.6,f.r*2+1.2,f.r*2+1.2,INK);C.box(-f.r+.6,-f.r+.6,f.r*2-1.2,f.r*2-1.2,f.col)}else{C.fillStyle=f.col;C.fillRect(-f.r,-f.r,f.r*2,f.r*2);C.strokeStyle=INK;C.lineWidth=1.2;C.strokeRect(-f.r,-f.r,f.r*2,f.r*2)}C.restore();C.globalAlpha=1}
@@ -897,7 +955,7 @@ function drawWorld(){BO=(performance.now()/170|0)%3;C=ctx;const T=performance.no
       else if(NATIVE){const k=1-f.life/.35,R=f.R*(.45+.55*k),c=starImg(f.ice,f.x);C.globalAlpha=Math.min(1,f.life*5);C.img(c,f.x,f.y,R*2*c.k,R*2*c.k);C.globalAlpha=1}
       else{const k=1-f.life/.35,R=f.R*(.45+.55*k);C.globalAlpha=Math.min(1,f.life*5);star(f.x,f.y,R,f.x);ink(f.ice?'#ffffff':'#f2d23a',2.8);star(f.x,f.y,R*.6,f.x+.3);ink(f.ice?'#bfe9f7':'#e0602a',2.2);star(f.x,f.y,R*.28,f.x+.6);ink(f.ice?'#4a8ee0':'#b3261e',1.8);C.globalAlpha=1}}
     else if(f.txt){if(NATIVE)txtSpr(NAT2,f.txt,f.sz||26,f.c||'#f2d23a',6,f.x,f.y,'center',Math.min(1,f.life*2));else{C.globalAlpha=Math.min(1,f.life*2);C.font='700 '+(f.sz||26)+'px '+FONT;C.textAlign='center';C.lineJoin='round';C.lineWidth=6;C.strokeStyle=INK;C.strokeText(f.txt,f.x,f.y);C.fillStyle=f.c||'#f2d23a';C.fillText(f.txt,f.x,f.y);C.globalAlpha=1}}
-    else if(NATIVE){C.globalAlpha=Math.min(1,f.life*2)*(f.sm?.75:1);dot(f.x,f.y,f.r+.65,INK);dot(f.x,f.y,f.r-.65,f.col);C.globalAlpha=1}
+    else if(NATIVE){C.globalAlpha=Math.min(1,f.life*2)*(f.sm?.75:1);C.img(RDOT,f.x,f.y,f.r*2+2,f.r*2+2,f.col);C.globalAlpha=1}
     else{C.globalAlpha=Math.min(1,f.life*2)*(f.sm?.75:1);C.beginPath();C.arc(f.x,f.y,f.r,0,7);C.fillStyle=f.col;C.fill();C.strokeStyle=INK;C.lineWidth=1.3;C.stroke();C.globalAlpha=1}}});
   onRec('scr',null,()=>{WT();if(S.flash>0){if(NATIVE){C.globalAlpha=Math.min(.7,S.flash*7);C.box(0,-DY,W,SH,'#fff4dc');C.globalAlpha=1}else{C.fillStyle=`rgba(255,244,220,${Math.min(.7,S.flash*7)})`;C.fillRect(0,-DY,W,SH)}}});
   if(!NATIVE){hudB();hudT1()}
@@ -907,7 +965,7 @@ function drawWorld(){BO=(performance.now()/170|0)%3;C=ctx;const T=performance.no
   onRec('scr',null,()=>{WT();
   for(let i=S.fly.length-1;i>=0;i--){const f=S.fly[i];
     const k=f.t*f.t,x=f.x+(f.tx-f.x)*f.t,y=f.y+(f.ty-f.y)*f.t-Math.sin(f.t*3.14)*46,r=5+(f.R*.8-5)*k,so=(1-k)*30;
-    dot(x+so,y+so*1.3,r,'rgba(0,0,0,.22)');dot(x,y,r,f.col);C.beginPath();C.arc(x,y,r,0,7);C.strokeStyle=shade(f.col,.58);C.lineWidth=2+k*2;C.stroke();dot(x-r*.3,y-r*.35,r*.22,'rgba(255,255,255,.6)')}
+    dot(x+so,y+so*1.3,r,'rgba(0,0,0,.22)');if(NATIVE){const lw=2+k*2;dot(x,y,r+lw/2,f.dk||(f.dk=shade(f.col,.58)));dot(x,y,r-lw/2,f.col)}else{dot(x,y,r,f.col);C.beginPath();C.arc(x,y,r,0,7);C.strokeStyle=shade(f.col,.58);C.lineWidth=2+k*2;C.stroke()}dot(x-r*.3,y-r*.35,r*.22,'rgba(255,255,255,.6)')}
   // 糊在屏幕上的汁液
   for(let i=S.lens.length-1;i>=0;i--){const l=S.lens[i];
     const a=Math.min(1,(l.life-l.t)/.9)*.92,sc=1+.3*Math.max(0,1-l.t/.14),R=l.R,sh=(ox,oy)=>blob(l.pts.map(q=>[l.x+ox+q[0]*sc,l.y+oy+q[1]*sc]));
@@ -1037,14 +1095,14 @@ function slideTo(x){const b=SET.drag;CFG[b.slide]=Math.round(Math.max(0,Math.min
 let lastSig='',dirty=1;
 function draw(){const sig=UI.mode+'|'+(UI.copied||'')+'|'+save.stars.join()+'|'+(save.rg||0)+'|'+(homeBg?1:0)+'|'+(SET?1:0)+JSON.stringify(CFG);
   if((UI.mode==='menu'||UI.mode==='about')&&sig===lastSig&&!dirty)return false;
-  lastSig=sig;dirty=0;drawWorld();drawUI();if(NATIVE)drawHud();if(SET)drawSet();if(UI.mode!=='play'||SET)CVU=1;return true}
+  lastSig=sig;dirty=0;drawWorld();if(NATIVE)boil();drawUI();if(NATIVE)drawHud();if(SET)drawSet();if(UI.mode!=='play'||SET)CVU=1;return true}
 // 特效按真实时间推进（每 1/60 秒走一步），不跟着画面帧数走：手机掉帧时爆汁、粒子不会变成慢动作
 // 每帧最多补 3 步（0.05 秒）：卡的那一帧不再一口气补 6 步，避免越卡越慢
 function fxTick(){if(!S)return;
   // 原生模式：正在流的那条用精灵画（汁液图层不用每帧改、每帧传），流完了才一次性画进图层
   if(NATIVE){for(let i=S.drips.length-1;i>=0;i--){const d=S.drips[i];d.y+=d.v;d.left-=d.v;d.v*=.988;
       const end=d.y>=G||d.left<=0||d.v<.1;if(!end)continue;S.drips.splice(i,1);
-      splV++;sdirty(d.x-d.w,d.y0-2,d.x+d.w,d.y+d.w*2);spq(d.col,[0,d.x-d.w/2,d.y0,d.w,d.y-d.y0]);
+      splV++;sdirty(d.x-d.w,d.y0-2,d.x+d.w,d.y+d.w*2);if(JGPU)dripStp(d);else spq(d.col,[0,d.x-d.w/2,d.y0,d.w,d.y-d.y0]);
       if(d.y>=G)splat(d.x,G+2+d.w,d.w*2.2,d.col);else spq(d.col,[1,d.x,d.y,d.w*.95])}}
   else for(let i=S.drips.length-1;i>=0;i--){const d=S.drips[i],y0=d.y;d.y+=d.v;d.x+=Math.sin(d.y*.07+d.ph)*.12;d.left-=d.v;d.v*=.988;
     splV++;sg.globalAlpha=.72;sg.strokeStyle=sg.fillStyle=d.col;sg.lineCap='butt';sg.lineWidth=d.w;sg.beginPath();sg.moveTo(d.x,y0);sg.lineTo(d.x,d.y);sg.stroke();
@@ -1065,7 +1123,7 @@ let fxAcc=0;
 // 导弹出膛到第一次撞上东西之前，物理按这个倍速跑：弹道不变（瞄准线照样准），只是飞得快；一撞上就恢复正常速度看爆炸
 const FLYK=1.6;
 let acc=0;
-function step(dt){if(SET)return;if(UI.mode==='menu'||UI.mode==='home'||UI.mode==='about')return;fxAcc+=Math.min(.05,dt);while(fxAcc>=1/60){fxTick();fxAcc-=1/60}if(S&&S.stop>0){S.stop--;return}let k=1;if(S&&S.slow>0){S.slow-=dt;k=.25}else if(S&&S.state==='fly'&&S.hitT<0)k=FLYK;acc+=Math.min(.05,dt)*k;while(acc>=1/60){tick();acc-=1/60}spFlush()}
+function step(dt){if(SET)return;if(UI.mode==='menu'||UI.mode==='home'||UI.mode==='about')return;fxAcc+=Math.min(.05,dt);while(fxAcc>=1/60){fxTick();fxAcc-=1/60}if(S&&S.stop>0){S.stop--;return}let k=1;if(S&&S.slow>0){S.slow-=dt;k=.25}else if(S&&S.state==='fly'&&S.hitT<0)k=FLYK;acc+=Math.min(.05,dt)*k;while(acc>=1/60){tick();acc-=1/60}dripsStamp();spFlush()}
 load(0);home();
 return {step,draw,down,move,up,cancel,bg,
   // 慢镜头放大：屏幕坐标里的中心点和倍数，Game.ts 拿去同步缩放底下的背景精灵；没放大返回 null
@@ -1074,7 +1132,7 @@ return {step,draw,down,move,up,cancel,bg,
   cfg:()=>CFG,
   // 顶栏/底栏小画布（v = 版本号，变了就要重新上传）；顶栏在屏幕最上面，底栏贴着屏幕底边
   hudTop,hudBot,
-  nat:()=>NAT,nat2:()=>NAT2,nat3:()=>NAT3,rec:()=>REC,dot:DOT,splR(){const r=SPD;SPD=null;return r},cvDirty:()=>CVU,splN:()=>SPN,shk:()=>SHK,spl:SPL,splV:()=>splV,sprGen:()=>sprGen,DY,inBattle:()=>UI.mode==='play'&&!!S&&!S.over,setHomeBg(img){homeBg=img},shareInfo,shareCard,setHomeLogo(img){homeLogo=img},
+  nat:()=>NAT,nat2:()=>NAT2,nat3:()=>NAT3,rec:()=>REC,dot:DOT,sq:SQ,splR(){const r=SPD;SPD=null;return r},jgpu:JGPU,stamps(){const r=STP;STP=[];return r},warmed(){const r=WARM;WARM=[];return r},splClr(){const r=SPCLR;SPCLR=0;return r},cvDirty:()=>CVU,splN:()=>SPN,shk:()=>SHK,spl:SPL,splV:()=>splV,sprGen:()=>sprGen,DY,inBattle:()=>UI.mode==='play'&&!!S&&!S.over,setHomeBg(img){homeBg=img},shareInfo,shareCard,setHomeLogo(img){homeLogo=img},
   // 云存档拉回来后和本地合并：每关星数、肉鸽最佳都取大的，谁换手机都不丢。返回合并后的存档（拿去回传云端）
   mergeSave(r){if(r&&typeof r==='object'){if(Array.isArray(r.stars))r.stars.forEach((v,i)=>{if((v|0)>(save.stars[i]||0))save.stars[i]=v|0});if((r.rg|0)>(save.rg||0))save.rg=r.rg|0;put()}return save},
   // 调试/自动测试用
