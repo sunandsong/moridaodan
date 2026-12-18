@@ -223,8 +223,15 @@ const SPL=document.createElement('canvas');SPL.width=W;SPL.height=H;const sg=SPL
 // 汁液图层的画画请求先按颜色排队（流完的汁线、地上的水洼、溅点），每帧末尾每种颜色只 fill 一次。
 // 微信里 2D 画布每次调用都要过一层桥，一帧几十次 stroke/fill 很慢
 const SPQ=new Map();
-// 印章：t=0 方块 1 圆（椭圆），x/y 中心，w/h 宽高，a 角度（弧度），c 颜色。全不透明印上去，整层再统一 72% 透明
+// 印章：t=0 方块 1 圆（椭圆）、或者直接是一张画布（溅射图），x/y 中心，w/h 宽高，a 角度（弧度），c 颜色。全不透明印上去，整层再统一 72% 透明
 function stp(t,x,y,w,h,a,c){STP.push({t,x,y,w,h,a,c})}
+// 大溅射的放射状汁液：16 条射线 + 末端圆点，预先画 6 种（白色，印的时候染色、随机转角），一次只印 1 张。
+// 原来一次大溅射要印 32 个印章。按 r=40 画，k = 图宽 / (2r)
+const BURSTN=6,BRC=[];
+function burstImg(i){if(BRC[i])return BRC[i];const r=40,E=r*4,S2=E*2,c=document.createElement('canvas');c.width=c.height=Math.ceil(S2*SCL);const g=c.getContext('2d');g.scale(SCL,SCL);
+  g.fillStyle=g.strokeStyle='#fff';g.lineCap='round';let sd=i*977+13;const R=()=>(sd=(sd*16807)%2147483647)/2147483647;
+  for(let j=0;j<16;j++){const a=R()*6.28,d=r*(1.1+R()*2.2),rr=r*(.14+R()*.3);g.lineWidth=rr;g.beginPath();g.moveTo(E,E);g.lineTo(E+Math.cos(a)*d,E+Math.sin(a)*d);g.stroke();g.beginPath();g.arc(E+Math.cos(a)*d,E+Math.sin(a)*d,rr*1.3,0,7);g.fill()}
+  c.k=S2/(2*r);c.__keep=1;return BRC[i]=c}
 // 显卡汁液模式：正在流的汁线不再当精灵画，而是边流边把新流出来的那一段印进汁液层（d.sy = 已经印到哪了）。
 // 每帧只印一半的汁线（单双号轮流），印章数量再减半；流完时 dripStp 把剩下的补齐
 let DRF=0;
@@ -245,7 +252,7 @@ function splat(x,y,r,col,big){splV++;sdirty(x-r*4.6-2,y-r*4.6-2,x+r*4.6+2,y+r*4.
   // 落在地上的摊成一片扁的水洼；溅在半空（背景墙上）的会往下流
   if(y>=G-4)spq(col,[2,x,y,r*1.9,r*.6]);else{spq(col,[1,x,y,r]);
     for(let i=0,n=big?7+(Math.random()*5|0):1+(Math.random()*2|0);i<n&&S.drips.length<DRIPMAX;i++)S.drips.push({x:x+(Math.random()-.5)*r*1.8,y:y+r*.3,y0:y+r*.3,v:.6+Math.random()*1.7,left:(big?70:25)+Math.random()*(big?230:90),w:1.6+Math.random()*Math.min(6,r*.26),col,ph:Math.random()*6})}
-  if(big&&JGPU){for(let i=0;i<16;i++){const a=Math.random()*6.28,d=r*(1.1+Math.random()*2.2),rr=r*(.14+Math.random()*.3),ex=x+Math.cos(a)*d,ey=y+Math.sin(a)*d;stp(0,(x+ex)/2,(y+ey)/2,d,rr,a,col);stp(1,ex,ey,rr*2.6,rr*2.6,0,col)}return}
+  if(big&&JGPU){const c=burstImg(Math.random()*BURSTN|0);stp(c,x,y,r*2*c.k,r*2*c.k,Math.random()*6.28,col);return}
   if(big){spFlush();sg.globalAlpha=.72;sg.fillStyle=sg.strokeStyle=col;sg.lineCap='round'}
   if(big)for(let i=0;i<16;i++){const a=Math.random()*6.28,d=r*(1.1+Math.random()*2.2),rr=r*(.14+Math.random()*.3);sg.lineWidth=rr;sg.beginPath();sg.moveTo(x,y);sg.lineTo(x+Math.cos(a)*d,y+Math.sin(a)*d);sg.stroke();sg.beginPath();sg.arc(x+Math.cos(a)*d,y+Math.sin(a)*d,rr*1.3,0,7);sg.fill()}}
 // "喷到屏幕上"：一团汁液朝镜头飞过来（越飞越大，影子越靠越近），啪地糊在屏幕玻璃上，带高光和投影，然后慢慢往下淌、淡出
@@ -263,7 +270,7 @@ function lensBody(l,x,y,a,sc){const R=l.R,sh=(ox,oy)=>blob(l.pts.map(q=>[x+ox+q[
   sh(0,0);C.fillStyle=l.col;C.fill();C.strokeStyle=l.dk;C.lineWidth=3;C.stroke();
   for(const q of l.sats){dot(x+q[0]+3,y+q[1]+5,q[2],'rgba(0,0,0,.25)');dot(x+q[0],y+q[1],q[2],l.col);dot(x+q[0]-q[2]*.3,y+q[1]-q[2]*.3,q[2]*.3,'rgba(255,255,255,.65)')}
   C.beginPath();C.ellipse(x-R*.2,y-R*.24,R*.25,R*.12,-.6,0,7);C.fillStyle='rgba(255,255,255,.55)';C.fill();dot(x+R*.2,y+R*.12,R*.07,'rgba(255,255,255,.5)')}
-function goo(x,y,col,n,sp=7){for(let i=0;i<n&&S.fx.length<FXMAX;i++){const a=Math.random()*6.28,v=sp*(.25+Math.random());S.fx.push({go:1,x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-3,life:.5+Math.random()*.7,col,r:2.5+Math.random()*5})}}
+function goo(x,y,col,n,sp=7){if(NATIVE)n=Math.ceil(n*.5);for(let i=0;i<n&&S.fx.length<FXMAX;i++){const a=Math.random()*6.28,v=sp*(.25+Math.random());S.fx.push({go:1,x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-3,life:NATIVE?.4+Math.random()*.45:.5+Math.random()*.7,col,r:2.5+Math.random()*5})}}
 function kill(b){if(b.g.gone)return;b.g.gone=1;Composite.remove(engine.world,b)}
 // [爆炸半径, 伤害]
 const BM={sugar:[86,54],chili:[86,54],mini:[60,30],guided:[110,70],melon:[138,95],fire:[70,14],frost:[110,0],drill:[100,62],tnt:[138,95],oil:[115,60]};
@@ -832,7 +839,7 @@ function warm(){if(!NATIVE)return;const ob=BO,o=C;WARM=[];
     else if(g.kind==='block'){key=g.m+'|'+g.w+'|'+g.h+'|'+g.seed+'|'+BO+(wrapped(g)?'v':'');if(!SPRB[key])WARM.push(mkBlk(g,key,0))}
     else if(g.kind==='target'&&SPR_OK[g.t]){const hs=g.r*2+8;for(const hurt of [false,true]){key=g.t+BO+(hurt?'h':'');if(!SPR[key])WARM.push(SPR[key]=mkSpr(g,hs,hurt))}}}}
   finally{BO=ob;C=o}
-  for(const ice of [0,1])for(let i=0;i<4;i++)WARM.push(starImg(ice,i*.157+.01));WARM.push(crossImg(),wingImg(),RDOT);
+  for(const ice of [0,1])for(let i=0;i<4;i++)WARM.push(starImg(ice,i*.157+.01));WARM.push(crossImg(),wingImg(),RDOT);if(JGPU)for(let i=0;i<BURSTN;i++)WARM.push(burstImg(i));
   // 爆炸时会冒出来的飘字也先做好（第一次现做一张字图在手机上要好几毫秒，一次爆炸能冒好几句）
   const Y='#f2d23a',tw=(t,sz,c)=>WARM.push(txtImg(t,sz||26,c||Y,6));
   for(const t of ['消灭!','碎了!','轰!','砰!','着火!','断!'].concat(Object.values(WHY)))tw(t);tw('孢子!',20,Y);tw('藤蔓断了!',24,'#a8dc6c');tw('吞了!',26,'#ff7b8f');tw('弱点!',22,'#fff06a');tw('拍飞!',28,'#ff7ad8');tw('冻住!',26,'#bfe9f7');

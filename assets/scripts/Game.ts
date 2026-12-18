@@ -20,9 +20,9 @@ const H = 960;
 const MOBILE_SCALE = 1;
 const SCALE = sys.isMobile ? MOBILE_SCALE : 2;
 /** 版本号：显示在首页公司名后面。每次上传微信前改成这次的版本号 */
-const VERSION = '1.0.28';
+const VERSION = '1.0.30';
 /** 左上角显示帧率和每帧耗时（查卡顿用），正式发布前改成 false */
-const SHOW_FPS = true;
+const SHOW_FPS = false;
 /** 汁液图层用显卡画（RenderTexture 印章）。手机上如果汁液显示不对，改成 false 退回 2D 画布 + 上传的老办法 */
 const JUICE_GPU = true;
 /** 动态合图开关（手机上如果有贴图显示错乱，改成 false） */
@@ -379,7 +379,8 @@ export class Game extends Component {
             }
             const n = sp.node;
             n.active = true;
-            sp.spriteFrame = d.t ? dotSf : sqSf;
+            const sf = typeof d.t === 'object' ? this.frameOf(d.t) : d.t ? dotSf : sqSf;
+            if (sp.spriteFrame !== sf) sp.spriteFrame = sf;
             n.getComponent(UITransform)!.setContentSize(d.w, d.h);
             n.setPosition(d.x - W / 2, H / 2 - d.y);
             n.angle = -d.a * 57.29578;
