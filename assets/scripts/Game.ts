@@ -1,7 +1,7 @@
 import {
     _decorator, Component, Node, director, Director, Sprite, SpriteFrame, Texture2D,
     ImageAsset, UITransform, input, Input, EventTouch, sys, view, resources, AudioClip, AudioSource,
-    ResolutionPolicy, screen, Color, Graphics, gfx,
+    ResolutionPolicy, screen, Color, Graphics, gfx, Label,
 } from 'cc';
 import { EDITOR } from 'cc/env';
 import { createGame } from './GameCore';
@@ -20,7 +20,9 @@ const H = 960;
 const MOBILE_SCALE = 1;
 const SCALE = sys.isMobile ? MOBILE_SCALE : 2;
 /** 版本号：显示在首页公司名后面。每次上传微信前改成这次的版本号 */
-const VERSION = '1.0.18';
+const VERSION = '1.0.26';
+/** 左上角显示帧率和每帧耗时（查卡顿用），正式发布前改成 false */
+const SHOW_FPS = true;
 /** 背景音乐的音量（0~1） */
 const MUSIC_VOL = 0.35;
 /** 各个音效的音量（0~1），没写的是 1 */
@@ -41,6 +43,9 @@ export class Game extends Component {
     private game: any = null;
     private canvasEl: HTMLCanvasElement = null!;
     private tex: Texture2D = null!;
+    /** 主画布、汁液图层的精灵：空着的时候关掉，手机 GPU 少混合一整屏透明像素 */
+    private mainSp: Sprite | null = null;
+    private splSp: Sprite | null = null;
     private clips: Record<string, AudioClip> = {};
     private lastPlay: Record<string, number> = {};
     private audio: AudioSource = null!;
@@ -128,6 +133,7 @@ export class Game extends Component {
         });
         this.game.draw();
         this.initShare();
+        if (SHOW_FPS) this.makeFps();
         // 云存档：先拉云端那份和本地合并（取大的），再把合并结果传回去。没网就只用本地，下次存档再传
         if (Cloud.on()) Cloud.call({ action: 'load' })
             .then((r) => Cloud.call({ action: 'save', save: this.game.mergeSave(r.save) }))
@@ -152,7 +158,7 @@ export class Game extends Component {
         const sf = new SpriteFrame();
         sf.texture = tex;
 
-        const sp = this.node.addComponent(Sprite);
+        const sp = this.mainSp = this.node.addComponent(Sprite);
         sp.sizeMode = Sprite.SizeMode.CUSTOM;
         sp.spriteFrame = sf;
         this.node.getComponent(UITransform)!.setContentSize(W, this.gh);
@@ -226,17 +232,69 @@ export class Game extends Component {
         input.off(Input.EventType.TOUCH_CANCEL, this.onCancel, this);
     }
 
+    /** 帧率显示：每半秒刷新一次。FPS = 实际帧率；逻辑 = 每帧 update 里物理 + 绘制 + 上传贴图花的平均毫秒；最慢 = 这半秒里最慢的一帧 */
+    private fps: Label | null = null;
+    private fpsN = 0;
+    private fpsT = 0;
+    private fpsMs = 0;
+    private fpsMax = 0;
+    private makeFps() {
+        const tb = this.capsule();
+        const n = new Node('Fps');
+        n.layer = this.node.layer;
+        this.node.parent!.addChild(n);
+        const ut = n.addComponent(UITransform);
+        ut.setAnchorPoint(0, 0.5);
+        ut.setContentSize(520, 48);
+        n.setPosition(this.node.position.x - W / 2 + 12, this.node.position.y + this.gh / 2 - (tb.y + tb.h + 108));   // 设置按钮下面，避开 Boss 血条和名字
+        const l = this.fps = n.addComponent(Label);
+        l.fontSize = 17;
+        l.lineHeight = 22;
+        l.horizontalAlign = Label.HorizontalAlign.LEFT;
+        l.color = new Color(255, 240, 120, 255);
+        const lo = l as any;
+        lo.enableOutline = true; lo.outlineColor = new Color(0, 0, 0, 255); lo.outlineWidth = 2;
+        l.string = 'FPS --';
+    }
+    private fpsTick(dt: number, ms: number) {
+        if (!this.fps) return;
+        this.fpsN++; this.fpsT += dt; this.fpsMs += ms; this.fpsMax = Math.max(this.fpsMax, ms);
+        if (this.fpsT < 0.5) return;
+        const seg = Object.keys(this.seg).map((k) => k + (this.seg[k] / this.fpsN).toFixed(1)).join(' ');
+        this.fps.string = `FPS ${Math.round(this.fpsN / this.fpsT)}  逻辑 ${(this.fpsMs / this.fpsN).toFixed(1)}ms  最慢 ${this.fpsMax.toFixed(0)}ms\n${seg}`;
+        this.seg = {};
+        this.fpsN = 0; this.fpsT = 0; this.fpsMs = 0; this.fpsMax = 0;
+    }
+
     update(dt: number) {
+        const t0 = performance.now();
+        this.frame(dt);
+        this.fpsTick(dt, performance.now() - t0);
+    }
+
+    /** 分项耗时（毫秒，半秒平均）：物理 = step；绘制 = GameCore 画画面；主图 = 主画布上传；汁液 = 汁液图层上传；
+     *  物体 = 方块植物精灵；精灵 = 飘字/屏幕字；矢量 = Graphics 图层 + 圆点；顶底 = 顶栏底栏上传 */
+    private seg: Record<string, number> = {};
+    private segT = 0;
+    private lap(k: string) { const t = performance.now(); this.seg[k] = (this.seg[k] || 0) + t - this.segT; this.segT = t; }
+    private frame(dt: number) {
+        this.segT = performance.now();
         this.game.step(dt);
+        this.lap('物理');
         // 背景音乐只在战斗中响：首页、选关、结算、三选一界面都停掉，下一场战斗从头放
         const m = this.music;
         if (m) { const on = this.game.inBattle(); if (on && !m.playing) m.play(); else if (!on && m.playing) m.stop(); }
         // 画面没变（选关、关于页静止时）就不重画也不上传，原生精灵也不用动
         if (this.game.draw() === false) return;
+        this.lap('绘制');
         // 主画布：这一帧或上一帧画了东西（Boss、着火的物体、全屏界面……）才上传；普通关卡大部分时间整张都不用传
         const dirty = !!this.game.cvDirty();
         if (dirty || this.lastDirty) this.tex.uploadData(this.canvasEl);
+        // 主画布这一帧和上一帧都没画东西 = 整张透明，干脆不渲染这一层
+        if (this.mainSp) this.mainSp.enabled = dirty || this.lastDirty;
+        if (this.splSp) this.splSp.enabled = this.game.splN() > 0;
         this.lastDirty = dirty;
+        this.lap('主图');
         // 慢镜头放大：背景（连同汁液图层）绕同一个点放大；方块植物再叠上屏幕震动
         const c = this.game.cam(), z = c ? c.z : 1, fx = c ? c.x - W / 2 : 0, fy = c ? this.gh / 2 - c.y : 0, k = this.game.shk();
         this.bgNode?.setScale(z, z);
@@ -246,9 +304,12 @@ export class Game extends Component {
         this.top?.setScale(z, z);
         this.top?.setPosition(fx * (1 - z) + z * k.x, fy * (1 - z) - z * k.y);
         this.syncSpl();
+        this.lap('汁液');
         this.syncBodies();
+        this.lap('物体');
         this.syncList(this.game.nat2(), this.top!, this.pools.top, this.game.DY);
         this.syncList(this.game.nat3(), this.scr!, this.pools.scr, 0);
+        this.lap('精灵');
         const rec = this.game.rec();
         for (const k in this.gfx) {
             this.drawRec(this.gfx[k], rec[k].cmds);
@@ -256,7 +317,9 @@ export class Game extends Component {
         }
         for (const c of this.tmpLast) if (!this.tmpNow.has(c)) this.dropFrame(c);
         const t = this.tmpLast; this.tmpLast = this.tmpNow; this.tmpNow = t; t.clear();
+        this.lap('矢量');
         for (const h of this.huds) if (h[0].v !== h[2]) { h[2] = h[0].v; h[1].uploadData(h[0]); }
+        this.lap('顶底');
     }
 
     /** 汁液图层有新内容就重新上传（限速：最多每 3 帧一次，汁液往下流时每帧都在变） */
@@ -367,16 +430,38 @@ export class Game extends Component {
             const sf = d.t ? this.frameOf(d.t) : dotSf;
             if (d.t && d.t.__tmp) this.tmpNow.add(d.t);
             if (sp.spriteFrame !== sf) sp.spriteFrame = sf;
-            n.getComponent(UITransform)!.setContentSize(d.w, d.h);
-            n.setPosition(d.x - X, H2 - d.y);
-            n.angle = -d.a * 57.29578;
-            sp.color = this.color(d.c, d.o);
+            // 只改变了的：每个属性一改就要让引擎重新算一遍，几百个圆点每帧全设一遍很费
+            const m = sp as any;
+            if (m._w !== d.w || m._h !== d.h) { m._w = d.w; m._h = d.h; n.getComponent(UITransform)!.setContentSize(d.w, d.h); }
+            const px = d.x - X, py = H2 - d.y;
+            if (m._x !== px || m._y !== py) { m._x = px; m._y = py; n.setPosition(px, py); }
+            const an = -d.a * 57.29578;
+            if (m._a !== an) { m._a = an; n.angle = an; }
+            const ck = d.c + '|' + d.o;
+            if (m._c !== ck) { m._c = ck; sp.color = this.color(d.c, d.o); }
         }
         for (; i < pool.length; i++) if (pool[i].node.active) pool[i].node.active = false;
     }
 
     /** 把记录器的路径用 Graphics 画出来（坐标已经是屏幕坐标，含放大和震动） */
+    /** 这一帧的矢量命令和上一帧一模一样就不重画（Graphics 每次重画都要在 CPU 上重新三角化，手机上很贵） */
+    private recSig = new Map<Graphics, number>();
+    private cmdSig(cmds: any[]) {
+        let h = cmds.length * 31;
+        for (const c of cmds) {
+            const p = c.p;
+            h = (h * 33 + p.length) | 0;
+            for (let i = 0; i < p.length; i++) h = (h * 33 + ((p[i] * 8) | 0)) | 0;
+            h = (h * 33 + ((c.w || 0) * 8 | 0) + ((c.a ?? 1) * 255 | 0)) | 0;
+            const col = c.f || c.s || '';
+            for (let i = 0; i < col.length; i++) h = (h * 33 + col.charCodeAt(i)) | 0;
+        }
+        return h;
+    }
     private drawRec(g: Graphics, cmds: any[]) {
+        const sig = this.cmdSig(cmds);
+        if (this.recSig.get(g) === sig) return;
+        this.recSig.set(g, sig);
         g.clear();
         const H2 = this.gh / 2, X = W / 2;
         for (const c of cmds) {
@@ -456,7 +541,7 @@ export class Game extends Component {
         sn.layer = this.node.layer;
         n.addChild(sn);
         sn.setPosition(0, -this.game.DY / 2);
-        const ssp = sn.addComponent(Sprite);
+        const ssp = this.splSp = sn.addComponent(Sprite);
         ssp.sizeMode = Sprite.SizeMode.CUSTOM;
         ssp.spriteFrame = ssf;
         ssp.color = new Color(255, 255, 255, 217);
