@@ -6,6 +6,7 @@ import {
 import { EDITOR } from 'cc/env';
 import { createGame } from './GameCore';
 import { Cloud } from './Cloud';
+import { Track } from './Track';
 
 const { ccclass } = _decorator;
 
@@ -20,7 +21,7 @@ const H = 960;
 const MOBILE_SCALE = 1;
 const SCALE = sys.isMobile ? MOBILE_SCALE : 2;
 /** 版本号：显示在首页公司名后面。每次上传微信前改成这次的版本号 */
-const VERSION = '1.0.30';
+const VERSION = '1.0.61';
 /** 左上角显示帧率和每帧耗时（查卡顿用），正式发布前改成 false */
 const SHOW_FPS = false;
 /** 汁液图层用显卡画（RenderTexture 印章）。手机上如果汁液显示不对，改成 false 退回 2D 画布 + 上传的老办法 */
@@ -32,7 +33,7 @@ const JUICE_LAYER = 1 << 19;
 /** 背景音乐的音量（0~1） */
 const MUSIC_VOL = 0.35;
 /** 各个音效的音量（0~1），没写的是 1 */
-const VOL: Record<string, number> = { shoot: 0.3, hit: 0.5, splat: 0.6, click: 0.6, launch: 0.7 };
+const VOL: Record<string, number> = { shoot: 0.3, hit: 0.5, splat: 0.6, click: 0.6, launch: 0.7, coin1: 0.4, coin2: 0.4, coin3: 0.34, coin4: 0.34 };
 /** 哪些音效顺带震一下手机（设置里能关）：大爆炸、防线被打重震，普通爆炸中震 */
 const VIB: Record<string, string> = { bigboom: 'heavy', hurt: 'heavy', boom: 'medium' };
 /** 设置（音乐/音效音量 0~1、震动开关）存在本机，不进云存档 */
@@ -59,6 +60,8 @@ export class Game extends Component {
     private upTimer: any = null;
     /** 实际画面高度（设计单位）：宽固定 540，高跟着屏幕比例走，长屏手机比 960 高，GameCore 把多出来的高度给天空 */
     private gh = H;
+    /** 比 9:16 更宽的屏幕（平板/PC 窗口等）：整个画面横向拉伸铺满，避免两边露出底色或启动页 */
+    private stretchX = 1;
     /** 战斗背景：GameCore 只画一次，做成原生贴图垫在游戏画面下面 */
     private bgNode: Node | null = null;
     /** 汁液图层（背景上的一摊摊汁液）：挂在背景下面，有变化才上传，最多每 3 帧一次 */
@@ -88,13 +91,31 @@ export class Game extends Component {
     /** 飘字（跟着世界放大/震动）、连杀字（屏幕坐标）的原生精灵 */
     private top: Node | null = null;
     private scr: Node | null = null;
-    private pools: Record<string, Sprite[]> = { top: [], scr: [] };
+    /** 主画布上面一层：原生金币/火星/奖励数字（金币飞时主画布冻结，只动这一层） */
+    private uiFx: Node | null = null;
+    private pools: Record<string, Sprite[]> = { top: [], scr: [], ui: [] };
     private colors = new Map<string, Color>();
     private tint = new Color(255, 255, 255, 255);
     private tmpCol = new Color();
     private lastDirty = true;
     private cfg: { music: number; sfx: number; vib: number } = { music: 1, sfx: 1, vib: 1 };
     private lastVib = 0;
+    /** 微信/移动端需要在用户手势中先启动一次音频上下文。 */
+    private audioUnlocked = false;
+    /** 微信真机的音频：直接用 wx.createInnerAudioContext 播（见 initWxAudio）；非微信环境为 null，走上面的 AudioSource */
+    private wxAudio: {
+        sfxUrls: Record<string, string>;
+        musicUrl: string;
+        make: () => any;
+        pools: Record<string, any[]>;
+        next: Record<string, number>;
+        music: any | null;
+        /** 已经播过背景音乐（进入战斗时置真，离开战斗停掉置假） */
+        musicOn: boolean;
+        /** onPlay 回调里置真，onPause/onStop/onEnded 里置假，用来发现被后台/电话打断 */
+        musicPlaying: boolean;
+        lastTry: number;
+    } | null = null;
 
     start() {
         if (ATLAS) dynamicAtlasManager.enabled = true;
@@ -103,8 +124,11 @@ export class Game extends Component {
         const ws = screen.windowSize, tall = ws.height / ws.width >= H / W;
         view.setDesignResolutionSize(W, H, tall ? ResolutionPolicy.FIXED_WIDTH : ResolutionPolicy.FIXED_HEIGHT);
         this.gh = tall ? Math.max(H, Math.round(view.getVisibleSize().height / 2) * 2) : H;
+        this.stretchX = Math.max(1, view.getVisibleSize().width / W);
 
         try { Object.assign(this.cfg, JSON.parse(sys.localStorage.getItem(SET_KEY) || '{}')); } catch { /* 坏了就用默认 */ }
+        try { Track.init(); } catch { /* 埋点坏了不影响游戏 */ }
+        this.initWxAudio();
 
         const cv = document.createElement('canvas');
         cv.width = W * SCALE;
@@ -125,6 +149,7 @@ export class Game extends Component {
                     Object.assign(this.cfg, c);
                     try { sys.localStorage.setItem(SET_KEY, JSON.stringify(this.cfg)); } catch { /* 存不上就算了 */ }
                     if (this.music) this.music.volume = MUSIC_VOL * this.cfg.music;
+                    if (this.wxAudio?.music) this.wxAudio.music.volume = MUSIC_VOL * this.cfg.music;
                 },
             },
             vibrate: (t: string) => this.vibrate(t),
@@ -133,8 +158,11 @@ export class Game extends Component {
             // 音效：同一个声音 60 毫秒内只响一次，免得一帧里几十只虫子同时死把喇叭炸了
             sfx: (n: string) => {
                 if (VIB[n]) this.vibrate(VIB[n]);
-                const c = this.clips[n], now = performance.now(), v = (VOL[n] ?? 1) * this.cfg.sfx;
-                if (!c || v <= 0 || now - (this.lastPlay[n] || 0) < 60) return;
+                const now = performance.now(), v = (VOL[n] ?? 1) * this.cfg.sfx;
+                if (v <= 0 || now - (this.lastPlay[n] || 0) < 60) return;
+                if (this.wxAudio) { this.lastPlay[n] = now; this.playWxSfx(n, v); return; }
+                const c = this.clips[n];
+                if (!c) return;
                 this.lastPlay[n] = now;
                 this.audio.playOneShot(c, v);
             },
@@ -142,6 +170,7 @@ export class Game extends Component {
                 get: (k: string) => sys.localStorage.getItem(k),
                 set: (k: string, v: string) => { sys.localStorage.setItem(k, v); this.upload(v); },
             },
+            track: (e: string, d?: Record<string, string | number>) => { try { Track.event(e, d); } catch { /* 埋点坏了不影响游戏 */ } },
         });
         this.game.draw();
         this.initShare();
@@ -150,19 +179,44 @@ export class Game extends Component {
         if (Cloud.on()) Cloud.call({ action: 'load' })
             .then((r) => Cloud.call({ action: 'save', save: this.game.mergeSave(r.save) }))
             .catch((e) => console.warn('[zwll] 云存档同步失败', e));
-        // 音效：assets/resources/sfx/ 下的文件，文件名就是 GameCore 里 sfx('名字') 的名字
-        this.audio = this.node.addComponent(AudioSource);
-        resources.loadDir('sfx', AudioClip, (err, list) => { if (!err) for (const c of list) this.clips[c.name] = c; });
-        // 背景音乐：assets/resources/music/battle.mp3，只在战斗中循环播放（见 update）
-        resources.load('music/battle', AudioClip, (err, clip) => {
-            if (err) return;
-            const m = this.music = this.node.addComponent(AudioSource);
-            m.clip = clip; m.loop = true; m.volume = MUSIC_VOL * this.cfg.music;
-        });
+        // 音效和背景音乐。微信真机已经在 initWxAudio 里接管了，这里只给浏览器等非微信环境用
+        if (!this.wxAudio) {
+            // 音效：assets/resources/sfx/ 下的文件，文件名就是 GameCore 里 sfx('名字') 的名字
+            this.audio = this.node.addComponent(AudioSource);
+            resources.loadDir('sfx', AudioClip, (err, list) => {
+                if (err) { console.warn('[zwll] 音效加载失败', err); return; }
+                for (const c of list) this.clips[c.name] = c;
+            });
+            // 背景音乐：assets/resources/music/battle.mp3，只在战斗中循环播放（见 update）
+            resources.load('music/battle', AudioClip, (err, clip) => {
+                if (err) { console.warn('[zwll] 背景音乐加载失败', err); return; }
+                const m = this.music = this.node.addComponent(AudioSource);
+                m.clip = clip; m.loop = true; m.volume = MUSIC_VOL * this.cfg.music;
+                if (this.audioUnlocked && this.game.inBattle()) m.play();
+            });
+        }
         // 首页背景图：assets/resources/title-screen-background.png
         resources.load('title-screen-background', ImageAsset, (err, img) => { if (!err) this.game.setHomeBg(img.data); });
         // 首页 Logo：assets/resources/title-logo.png
         resources.load('title-logo', ImageAsset, (err, img) => { if (!err) this.game.setHomeLogo(img.data); });
+        // 过关宝箱页：assets/resources/chest/ 下的背景、宝箱开合图、按钮、光芒和金币
+        for (const info of resources.getDirWithPath('chest', ImageAsset)) {
+            const key = info.path.split('/').pop()!;
+            resources.load(info.path, ImageAsset, (err, img) => {
+                if (err) { console.warn('[zwll] 宝箱素材加载失败', info.path, err); return; }
+                this.game.setChestArt(key, img.data);
+            });
+        }
+        // 选关页：assets/resources/level-select/ 下的背景（bg）和 5 张卡片底板（card-*）
+        // 按资源表里的路径逐个加载（ImageAsset 的 name 在构建后是空的，不能拿 name 当 key）
+        for (const info of resources.getDirWithPath('level-select', ImageAsset)) {
+            const key = info.path.split('/').pop()!;
+            resources.load(info.path, ImageAsset, (err, img) => {
+                if (err) { console.warn('[zwll] 选关页素材加载失败', info.path, err); return; }
+                if (key === 'bg') this.game.setMenuBg(img.data);
+                else this.game.setMenuArt(key, img.data);
+            });
+        }
 
         const tex = new Texture2D();
         tex.image = new ImageAsset(cv);
@@ -175,6 +229,12 @@ export class Game extends Component {
         sp.spriteFrame = sf;
         this.node.getComponent(UITransform)!.setContentSize(W, this.gh);
         this.makeBg();
+        // 宽屏：画布和所有挂在 Canvas 下的节点一起横向铺满
+        if (this.stretchX !== 1) {
+            for (const ch of this.node.parent!.children as any[]) {
+                if (ch.getComponent && ch.getComponent(UITransform)) ch.setScale(this.stretchX, ch.scale.y, 1);
+            }
+        }
         this.prewarmPools();
 
         input.on(Input.EventType.TOUCH_START, this.onDown, this);
@@ -197,6 +257,7 @@ export class Game extends Component {
     }
 
     private shareMsg() {
+        try { Track.event('share', {}); } catch { /* 埋点坏了不影响游戏 */ }
         const info = this.game.shareInfo();
         return { title: info.title, imageUrl: this.shareCard(info), query: 'from=share' };
     }
@@ -229,6 +290,103 @@ export class Game extends Component {
         if (!this.cfg.vib || !wx?.vibrateShort || now - this.lastVib < 100) return;
         this.lastVib = now;
         wx.vibrateShort({ type, fail: () => { /* 老版本微信不认 type，忽略 */ } });
+    }
+
+    /**
+     * 微信真机的音频：不用引擎的 AudioSource，直接用 wx.createInnerAudioContext。
+     * - iOS 开着静音键时 innerAudioContext 默认不出声，必须 setInnerAudioOption 关掉 obeyMuteSwitch；
+     * - 部分安卓机要开 useWebAudioImplement 才出声（短 mp3 开了效果也更好）；
+     * - 每个音效固定复用两个实例，避免每次 playOneShot 都新建 InnerAudioContext（微信最多同时播 10 个，实例多了还会泄露）。
+     * 音频文件路径直接按 resources bundle 的 native 目录拼出来，不经过引擎加载，引擎也就不会额外建一堆空闲的 InnerAudioContext。
+     */
+    private initWxAudio() {
+        const wx = wxApi();
+        if (!wx?.createInnerAudioContext) return;
+        try {
+            wx.setInnerAudioOption?.({ obeyMuteSwitch: false, mixWithOther: true, speakerOn: true });
+        } catch { /* 老版本基础库没有这个接口，忽略 */ }
+        try {
+            const res: any = resources, cfg = res._config || {};
+            const base = String(res.base || 'assets/resources').replace(/\/+$/, '');
+            const nativeBase = String(cfg.nativeBase || 'native').replace(/^\/+|\/+$/g, '');
+            // 构建后音频在 <bundle>/<nativeBase>/<uuid 前两位>/<uuid>.mp3
+            const urlOf = (info: any) => `${base}/${nativeBase}/${String(info.uuid).slice(0, 2)}/${info.uuid}.mp3`;
+            const fs = wx.getFileSystemManager?.();
+            const exists = (p: string) => { try { fs.accessSync(p); return true; } catch { return false; } };
+            const sfxUrls: Record<string, string> = {};
+            for (const info of res.getDirWithPath('sfx', AudioClip)) {
+                const url = urlOf(info);
+                if (fs && !exists(url)) { console.warn('[zwll] 找不到音频文件', url); return; }
+                sfxUrls[String(info.path).split('/').pop()!] = url;
+            }
+            const battle = res.getInfoWithPath('music/battle', AudioClip);
+            if (!battle) { console.warn('[zwll] 资源表里没有背景音乐'); return; }
+            const battleUrl = urlOf(battle);
+            if (fs && !exists(battleUrl)) { console.warn('[zwll] 找不到背景音乐文件', battleUrl); return; }
+            const make = () => {
+                const ctx = wx.createInnerAudioContext({ useWebAudioImplement: true });
+                ctx.onError?.((e: any) => console.warn('[zwll] 音频播放出错', e?.errCode, e?.errMsg));
+                return ctx;
+            };
+            this.wxAudio = {
+                sfxUrls, musicUrl: battleUrl, make, pools: {}, next: {}, music: null,
+                musicOn: false, musicPlaying: false, lastTry: 0,
+            };
+        } catch (e) {
+            this.wxAudio = null;
+            console.warn('[zwll] 微信音频初始化失败，退回引擎音频', e);
+        }
+    }
+
+    /** 微信音效：每个名字最多两个 InnerAudioContext 轮流用，连响时能叠一下 */
+    private playWxSfx(name: string, volume: number) {
+        const a = this.wxAudio!;
+        const url = a.sfxUrls[name];
+        if (!url) return;
+        const pool = a.pools[name] || (a.pools[name] = []);
+        const i = a.next[name] || 0;
+        a.next[name] = (i + 1) % 2;
+        let ctx = pool[i];
+        if (!ctx) {
+            ctx = pool[i] = a.make();
+            ctx.src = url;
+        }
+        try {
+            ctx.stop();
+            ctx.volume = Math.max(0, Math.min(1, volume));
+            ctx.play();
+        } catch (e) {
+            console.warn('[zwll] 音效播放失败', name, e);
+        }
+    }
+
+    /** 微信背景音乐：进战斗循环播、离开战斗停（下一场从头放）；被后台或电话打断后自动重新 play */
+    private wxMusicSync() {
+        const a = this.wxAudio!;
+        const want = this.game.inBattle() && this.cfg.music > 0;
+        if (want) {
+            if (!a.music) {
+                const ctx = a.music = a.make();
+                ctx.src = a.musicUrl;
+                ctx.loop = true;
+                ctx.volume = MUSIC_VOL * this.cfg.music;
+                ctx.onPlay?.(() => { a.musicPlaying = true; });
+                ctx.onPause?.(() => { a.musicPlaying = false; });
+                ctx.onStop?.(() => { a.musicPlaying = false; });
+                ctx.onEnded?.(() => { a.musicPlaying = false; });
+            } else {
+                a.music.volume = MUSIC_VOL * this.cfg.music;
+            }
+            const now = performance.now();
+            if (!a.musicOn || (!a.musicPlaying && now - a.lastTry > 500)) {
+                a.musicOn = true;
+                a.lastTry = now;
+                try { a.music.play(); } catch (e) { console.warn('[zwll] 背景音乐播放失败', e); }
+            }
+        } else if (a.musicOn) {
+            a.musicOn = false;
+            try { a.music?.stop(); } catch { /* 已经停了 */ }
+        }
     }
 
     /** 本地一存档就排一次上传，1.5 秒内连着存只传最后一份 */
@@ -305,33 +463,39 @@ export class Game extends Component {
         this.game.step(dt);
         this.lap('物理');
         // 背景音乐只在战斗中响：首页、选关、结算、三选一界面都停掉，下一场战斗从头放
-        const m = this.music;
-        if (m) { const on = this.game.inBattle(); if (on && !m.playing) m.play(); else if (!on && m.playing) m.stop(); }
+        if (this.wxAudio) this.wxMusicSync();
+        else {
+            const m = this.music;
+            if (m) { const on = this.game.inBattle(); if (on && !m.playing) m.play(); else if (!on && m.playing) m.stop(); }
+        }
         // 画面没变（选关、关于页静止时）就不重画也不上传，原生精灵也不用动
         if (this.game.draw() === false) return;
         this.lap('绘制');
         // 主画布：这一帧或上一帧画了东西（Boss、着火的物体、全屏界面……）才上传；普通关卡大部分时间整张都不用传
-        const dirty = !!this.game.cvDirty();
-        if (dirty || this.lastDirty) this.tex.uploadData(this.canvasEl);
+        // cvDirty() = 2 表示画布冻结（金币飞的时候）：不上传，但这一层继续显示上一次的画面
+        const dv = this.game.cvDirty(), held = dv === 2, dirty = !!dv && !held;
+        if (dirty || (!held && this.lastDirty)) this.tex.uploadData(this.canvasEl);
         // 主画布这一帧和上一帧都没画东西 = 整张透明，干脆不渲染这一层
-        if (this.mainSp) this.mainSp.enabled = dirty || this.lastDirty;
+        if (this.mainSp) this.mainSp.enabled = dirty || held || (!held && this.lastDirty);
         if (this.splSp) this.splSp.enabled = this.game.splN() > 0;
         this.lastDirty = dirty;
         this.lap('主图');
         // 慢镜头放大：背景（连同汁液图层）绕同一个点放大；方块植物再叠上屏幕震动
         const c = this.game.cam(), z = c ? c.z : 1, fx = c ? c.x - W / 2 : 0, fy = c ? this.gh / 2 - c.y : 0, k = this.game.shk();
-        this.bgNode?.setScale(z, z);
-        this.bgNode?.setPosition(fx * (1 - z), fy * (1 - z));
-        this.bodies?.setScale(z, z);
-        this.bodies?.setPosition(fx * (1 - z) + z * k.x, fy * (1 - z) - z * k.y);
-        this.top?.setScale(z, z);
-        this.top?.setPosition(fx * (1 - z) + z * k.x, fy * (1 - z) - z * k.y);
+        const sx = this.stretchX;
+        this.bgNode?.setScale(z * sx, z);
+        this.bgNode?.setPosition(fx * (1 - z) * sx, fy * (1 - z));
+        this.bodies?.setScale(z * sx, z);
+        this.bodies?.setPosition((fx * (1 - z) + z * k.x) * sx, fy * (1 - z) - z * k.y);
+        this.top?.setScale(z * sx, z);
+        this.top?.setPosition((fx * (1 - z) + z * k.x) * sx, fy * (1 - z) - z * k.y);
         if (this.juiceCam) this.syncJuice(); else this.syncSpl();
         this.lap('汁液');
         this.syncBodies();
         this.lap('物体');
         this.syncList(this.game.nat2(), this.top!, this.pools.top, this.game.DY);
         this.syncList(this.game.nat3(), this.scr!, this.pools.scr, 0);
+        if (this.uiFx) this.syncList(this.game.nat4(), this.uiFx, this.pools.ui, 0);
         this.lap('精灵');
         const rec = this.game.rec();
         let nd = 0, nc = 0;
@@ -609,6 +773,10 @@ export class Game extends Component {
         const fake = (n: number) => { const a: any[] = []; for (let i = 0; i < n; i++) a.push({ x: -9999, y: -9999, w: 1, h: 1, a: 0, c: '#ffffff', o: 0 }); return a; };
         const N: Record<string, number> = { under: 120, over: 500, scr: 120 };
         for (const k in this.dotPools) { this.syncDots(fake(N[k] || 100), this.dotLayers[k], this.dotPools[k]); this.syncDots([], this.dotLayers[k], this.dotPools[k]); }
+        if (this.uiFx) {
+            const ui: any[] = []; for (let i = 0; i < 28; i++) ui.push({ x: -9999, y: -9999, w: 1, h: 1, a: 0, c: this.game.dot, o: 0 });
+            this.syncList(ui, this.uiFx, this.pools.ui, 0); this.syncList([], this.uiFx, this.pools.ui, 0);
+        }
         if (this.juiceRoot) {
             for (let i = this.juicePool.length; i < 260; i++) {
                 const n = new Node('Stamp');
@@ -732,15 +900,30 @@ export class Game extends Component {
         // 最上层 GPU 图层：屏幕闪白、糊在镜头上的汁液；再上面是连杀字
         gfx('GfxScr');
         this.scr = layer('ScreenText');
+        // 主画布上面一层（最后加的子节点 = 显示在最上面）：原生金币/奖励数字
+        const uf = new Node('UiFx');
+        uf.layer = this.node.layer;
+        this.node.parent!.addChild(uf);
+        uf.setPosition(this.node.position);
+        uf.addComponent(UITransform);
+        this.uiFx = uf;
     }
 
     /** Cocos 的界面坐标原点在左下，GameCore 用的是左上，这里换算一下 */
     private pt(e: EventTouch) {
         const p = e.getUILocation();
         const vs = view.getVisibleSize();
-        return { x: p.x - (vs.width - W) / 2, y: this.gh - (p.y - (vs.height - this.gh) / 2) };
+        // 宽屏时画面横向拉伸铺满，触摸坐标也按可见宽度换回 540 宽的设计坐标
+        return { x: p.x * W / vs.width, y: this.gh - (p.y - (vs.height - this.gh) / 2) };
     }
-    private onDown(e: EventTouch) { const p = this.pt(e); this.game.down(p.x, p.y); }
+    private onDown(e: EventTouch) {
+        // 首次触摸时主动启动一次 AudioSource，避免微信/移动端拦截后续自动播放（微信真机走 wxAudio，不需要）。
+        if (!this.audioUnlocked && !this.wxAudio) {
+            this.audioUnlocked = true;
+            if (this.music && !this.music.playing) this.music.play();
+        }
+        const p = this.pt(e); this.game.down(p.x, p.y);
+    }
     private onMove(e: EventTouch) { const p = this.pt(e); this.game.move(p.x, p.y); }
     private onUp() { this.game.up(); }
     private onCancel() { this.game.cancel(); }
