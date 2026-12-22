@@ -118,9 +118,9 @@ const EZ={pop:1,ammo:['sugar']};
 const LV=[
  // 第一关是机枪关：swarm=虫群总数。按住屏幕连发，虫群清完后 Boss 登场（见 gunTick）
  // gun=这一关的专属难度（没写的用 GUNDEF）：cd0/cd1 出怪间隔（起步→末尾），n0/n1 每波几只（n1 不含），
- // fly0+fly1 飞虫基础速度，spdUp 每波提速（第 n 波速度×(1+n*spdUp)），pot/thorn 装甲虫和尖刺虫占的比例，
+ // fly0+fly1 飞虫基础速度，spdUp 每波提速（第 n 波速度×(1+n*spdUp)），pot/thorn 装甲虫和尖刺虫占的比例，hpMul 虫子血量倍率，pop 虫尸爆浆强度，
  // wk 是 Boss 血量/走速/吐虫频率，wk.wv 是 Boss 吐的虫按第几波的速度算
- {name:'虫群来袭',swarm:170,gun:{cd0:47,cd1:17,n0:5,n1:9,fly0:1.7,fly1:1.05,spdUp:.025,pot:.5,thorn:.72,wk:{hp:3700,v:.11,rv:.19,iv:1.2,spawn:100,rspawn:60,add:4,radd:5,cap:16,wv:2,sacT:110}},pop:1,ammo:[],f:k=>{}},
+ {name:'虫群来袭',swarm:150,gun:{cd0:50,cd1:19,n0:5,n1:9,fly0:1.7,fly1:1.05,spdUp:.025,pot:.5,thorn:.72,hpMul:1.95,wk:{hp:3700,v:.11,rv:.19,iv:1.2,spawn:100,rspawn:60,add:4,radd:5,cap:16,wv:2,sacT:110}},pop:1,ammo:[],f:k=>{}},
  {name:'一窝端',time:30,...EZ,f:k=>{const t=k.pile(410,G,6,3);k.B('tnt',410,t,26,26);k.S(340,690,170);k.row(['pot','tnt','pot'],340,690)}},
  {name:'叠罗汉',time:30,elite:4,...EZ,f:k=>{k.S(380,720,250);const t=k.house(380,720,'bis','cooker',70);k.row(['bud','tnt','bud'],380,t);k.T('pot',288,720);k.T('pot',472,720)}},
  {name:'火烧图腾',time:28,elite:4,...EZ,f:k=>{k.S(380,690,250);k.T('cactus',347,690);k.T('cactus',413,690);k.B('oil',380,690,24,32);k.T('pod',380,609);k.T('thorn',380,575);k.T('shroom',296,690);k.T('shroom',464,690)}},
@@ -408,7 +408,7 @@ function tick(){
       if(S.kills<3)say(g.frozen>0?'碎了!':WHY[g.last]||'消灭!',x,y-20,26,undefined,.9);
       if(COMBO[S.kills])say(COMBO[S.kills],x+(Math.random()-.5)*70,y-52-Math.random()*30,S.kills>7?46:38,'#ff3b2e',1.3);
       // 肉鸽强化：尸爆（稍等几帧再炸，形成一路连锁）、嗜血装填
-      const cp=S.rogue?RG.corpse:S.pop?1:0;if(cp)S.pops.push({x,y,t:5,R:46+14*cp,D:12+5*cp,c});
+      const cp=S.rogue?RG.corpse:S.gun?(S.gun.d.pop??1):S.pop?1:0;if(cp)S.pops.push({x,y,t:5,R:46+14*cp,D:12+5*cp,c});
       if(S.rogue&&RG.reload&&S.tot%RG.reload===0){S.ammo.push('sugar');say('装填 +1',OX+70,OY-70,22,'#7dffb0',1);if(S.state==='wait')S.state='aim'}
       // 最后一株：慢动作 + 镜头推近（还有下一波就不推了）
       if(!targets().length&&!S.over&&!S.gun&&S.wave+1>=S.waves){S.slow=.9;S.zoom={x:Math.max(70,Math.min(W-70,x)),y:Math.max(70,Math.min(G-70,y))}}}
@@ -480,7 +480,7 @@ const GCANNON=[{m:1,cost:0,dmg:7,rate:4,r:6},{m:2,cost:1,dmg:7,rate:4,r:6.8},{m:
 const gcOf=g=>GCANNON[g.lv]||GCANNON[0];
 function gunStep(d){if(!S||!S.gun||S.over)return;const lv=Math.max(0,Math.min(GCANNON.length-1,S.gun.lv+d));if(lv===S.gun.lv)return;S.gun.lv=lv;const A=GCANNON[lv];say('炮台 ×'+A.m+'！'+(A.cost?'每发消耗 '+A.cost+' 金币':'免费开炮'),W/2,300,26,'#ffe14a',1.2)}
 // 机枪关的默认难度（关卡的 gun 字段可逐项覆盖，将来做新机枪关或调某关难度只改关卡配置）
-const GUNDEF={cd0:75,cd1:30,n0:3,n1:7,fly0:1.1,fly1:.9,spdUp:0,pot:.3,thorn:.9,
+const GUNDEF={cd0:75,cd1:30,n0:3,n1:7,fly0:1.1,fly1:.9,spdUp:0,pot:.3,thorn:.9,hpMul:1,
   wk:{hp:2400,v:.12,rv:.2,iv:1.3,spawn:160,rspawn:100,add:3,radd:4,cap:14,wv:0,sacT:150}};
 // 会飞的：不参与物理碰撞，每帧自己朝炮台飞。wv 是第几波，每波速度×(1+wv*spdUp)，越往后越快
 function mkFly(b,d,wv){b.collisionFilter.mask=0;b.g.fly={sp:(d.fly0+Math.random()*d.fly1)*(1+wv*d.spdUp),ph:Math.random()*6.28};return b}
@@ -502,7 +502,7 @@ function gunTick(){const g=S.gun,d=g.d,mx=OX+4,my=OY+2;if(S.over)return;
         else{x=-20-Math.random()*40;y=20+Math.random()*90}
       }
       x+=(Math.random()-.5)*30;y=Math.max(-60,Math.min(640,y+(Math.random()-.5)*30));
-      mkFly(spawnT(r<done*d.pot?'pot':r>d.thorn?'thorn':'bud',x,y),d,wv)}
+      const bb=spawnT(r<done*d.pot?'pot':r>d.thorn?'thorn':'bud',x,y);if(d.hpMul&&d.hpMul!==1){bb.g.hp*=d.hpMul;bb.g.max=bb.g.hp}mkFly(bb,d,wv)}
     g.left-=n;g.cd=d.cd0-done*d.cd1}}
   else if(!g.bs&&!targets().length&&++g.bt>50){g.bs={x:WK.x0,lx:WK.x0,d:0,hp:d.wk.hp,max:d.wk.hp,t:0,flash:0,roar:0,dying:0,dead:0,ct:0,ko:0,arr:0,si:(Math.random()*WK.sacs.length)|0,st:0};say(WK.n+' 来了!',W/2,300,40,'#ff8a3a',2.2)}
   const ts=targets(),b=g.bs&&!g.bs.dying&&!g.bs.dead?g.bs:null,by=b?wkY(b):0;
@@ -637,7 +637,7 @@ function pull(){const d=S.drag;if(!d)return null;
   return {dx,dy,l:Math.hypot(dx,dy)}}
 function down(x,y){dirty=1;
   // 选关页（赤霞藤梯）：按住空白处可以上下拖动巨藤
-  if(UI.mode==='menu'&&menuBg){if(uiTap(x,y))return;if(TREE){TREE.drag={sx:x,sy:y,sc:TREE.tgt,moved:0};TREE.tgt=TREE.cam}return}
+  if(UI.mode==='menu'&&menuBg){if(uiTap(x,y))return;if(TREE){TREE.drag={sx:x,sy:y,sc:TREE.cam,py:y,pt:performance.now(),v:0,moved:0};TREE.tgt=TREE.cam}return}
   if(uiTap(x,y))return;y-=DY;if(!S||S.over||UI.mode!=='play')return;
   // 底部弹药栏：瞄准阶段点一下就换成那枚导弹
   if(S.gun){S.gun.hold={x,y};return}
@@ -645,11 +645,16 @@ function down(x,y){dirty=1;
   if(S.state==='aim'&&S.ammo.length)S.drag=CFG.line&&inPad(x,y)?{sx:PAX,sy:PAY,x,y,pad:1}:{sx:x,sy:y,x,y};else if(S.state==='fly')tap(x,y)}
 const inP=(x,y)=>{const b=PRESS,yy=y-(b.oy||0);return x>=b.x&&x<=b.x+b.w&&yy>=b.y&&yy<=b.y+b.h};
 function move(x,y){
-  if(UI.mode==='menu'&&menuBg&&TREE&&TREE.drag){const dy=y-TREE.drag.sy;TREE.drag.moved=Math.max(TREE.drag.moved,Math.abs(dy));const cap=(Math.max(save.stars.filter(s=>s>0).length,30)+120)*T_STEP;TREE.tgt=Math.max(0,Math.min(cap,TREE.drag.sc+dy));dirty=1;return}
+  if(UI.mode==='menu'&&menuBg&&TREE&&TREE.drag){const d=TREE.drag,dy=y-d.sy;d.moved=Math.max(d.moved,Math.abs(dy));
+    const now=performance.now(),dt=Math.max(8,now-d.pt),vy=(y-d.py)/dt;d.v=Math.max(-3,Math.min(3,d.v*.55+vy*.45));d.py=y;d.pt=now;
+    const cap=(Math.max(save.stars.filter(s=>s>0).length,30)+120)*T_STEP;TREE.tgt=Math.max(0,Math.min(cap,d.sc+dy));TREE.cam=TREE.tgt;dirty=1;return}
   if(PRESS){const v=inP(x,y);if(v!==PRESS.in){PRESS.in=v;dirty=1}return}if(SET){if(SET.drag){slideTo(x);dirty=1}return}y-=DY;if(S&&S.gun&&S.gun.hold)S.gun.hold={x,y};if(S&&S.drag){const d=S.drag;d.x=x;d.y=y;(d.h||(d.h=[])).push([performance.now(),x,y]);if(d.h.length>20)d.h.shift()}}
 function up(){if(PRESS){const b=PRESS;PRESS=null;dirty=1;if(b.in)b.fn();return}if(SET){SET.drag=null;return}
-  if(UI.mode==='menu'&&menuBg&&TREE&&TREE.drag){const d=TREE.drag;TREE.drag=null;dirty=1;if(d.moved<10&&TREE.vis){const hit=TREE.vis.find(([n,x,y,r])=>Math.hypot(x-d.sx,y-d.sy)<r);
-      if(hit&&hit[0]<=save.stars.filter(s=>s>0).length+1)startLevel(hit[0]-1)}return}if(S&&S.gun)S.gun.hold=null;if(!S||!S.drag)return;unjitter(S.drag);const p=pull(),d=S.drag;S.drag=null;if(p&&p.l>CANCEL_R&&!inCancel(d)&&!(d.pad&&!d.h)){S.lastPull={dx:p.dx,dy:p.dy};const v=assist(-p.dx*VK,-p.dy*VK);fire(v.x,v.y)}}
+  if(UI.mode==='menu'&&menuBg&&TREE&&TREE.drag){const d=TREE.drag;TREE.drag=null;dirty=1;
+    if(d.moved<10&&TREE.vis){const hit=TREE.vis.find(([n,x,y,r])=>Math.hypot(x-d.sx,y-d.sy)<r);
+      if(hit&&hit[0]<=save.stars.filter(s=>s>0).length+1)startLevel(hit[0]-1)}
+    else{const cap=(Math.max(save.stars.filter(s=>s>0).length,30)+120)*T_STEP;TREE.tgt=Math.max(0,Math.min(cap,TREE.cam+d.v*190))}
+    return}if(S&&S.gun)S.gun.hold=null;if(!S||!S.drag)return;unjitter(S.drag);const p=pull(),d=S.drag;S.drag=null;if(p&&p.l>CANCEL_R&&!inCancel(d)&&!(d.pad&&!d.h)){S.lastPull={dx:p.dx,dy:p.dy};const v=assist(-p.dx*VK,-p.dy*VK);fire(v.x,v.y)}}
 // 松手防抖：手指离开屏幕那一下常会滑几个像素，把瞄好的角度带偏。最后 80 毫秒里只是小幅抖动（< 14 像素）就按抖之前的位置算
 function unjitter(d){if(!d.h)return;const now=performance.now();let q=null;for(let i=d.h.length-1;i>=0;i--)if(now-d.h[i][0]>=80){q=d.h[i];break}
   if(q&&Math.hypot(d.x-q[1],d.y-q[2])<14){d.x=q[1];d.y=q[2]}}
