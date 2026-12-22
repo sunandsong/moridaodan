@@ -21,7 +21,7 @@ const H = 960;
 const MOBILE_SCALE = 1;
 const SCALE = sys.isMobile ? MOBILE_SCALE : 2;
 /** 版本号：显示在首页公司名后面。每次上传微信前改成这次的版本号 */
-const VERSION = '1.0.61';
+const VERSION = '1.0.63';
 /** 左上角显示帧率和每帧耗时（查卡顿用），正式发布前改成 false */
 const SHOW_FPS = false;
 /** 汁液图层用显卡画（RenderTexture 印章）。手机上如果汁液显示不对，改成 false 退回 2D 画布 + 上传的老办法 */

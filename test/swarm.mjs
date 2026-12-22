@@ -22,7 +22,7 @@ for (; n < 60 * 240 && !T.S.over; n++) {
   const D = b => Math.hypot(b.position.x - T.OX, b.position.y - T.OY), bs = T.S.gun.bs;
   const ts = T.targets().filter(b => b.g.hp > 0 && b.position.x < 540 && b.position.y > 0).sort((a, b) => D(a) - D(b));
   // 飞虫靠近了先打飞虫，否则打巨兽肚子下面的弱点囊
-  T.S.gun.hold = ts[0] && (!bs || D(ts[0]) < 220) ? { x: ts[0].position.x, y: ts[0].position.y } : bs ? { x: bs.x - 5, y: 880 - 140 } : { x: 400, y: 500 };
+  T.S.gun.hold = ts[0] && (!bs || D(ts[0]) < 220) ? { x: ts[0].position.x, y: ts[0].position.y } : bs ? { x: bs.x + T.WK.sacs[bs.si][0], y: 880 - 190 + T.WK.sacs[bs.si][1] } : { x: 400, y: 500 };
   T.tick();
   if (bs && bossAt < 0) { bossAt = n; assert.equal(T.S.gun.left, 0, 'Boss 应该在虫群出完之后才登场'); assert.ok(bs.x > 540 + 200, 'Boss 应该从屏幕外走进来'); }
 }

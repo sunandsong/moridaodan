@@ -114,7 +114,10 @@ function kit(){const out=[];
 const EZ={pop:1,ammo:['sugar','sugar','sugar']};
 const LV=[
  // 第一关是机枪关：swarm=虫群总数。按住屏幕连发，虫群清完后 Boss 登场（见 gunTick）
- {name:'虫群来袭',swarm:70,pop:1,ammo:[],f:k=>{}},
+ // gun=这一关的专属难度（没写的用 GUNDEF）：cd0/cd1 出怪间隔（起步→末尾），n0/n1 每波几只（n1 不含），
+ // fly0+fly1 飞虫基础速度，spdUp 每波提速（第 n 波速度×(1+n*spdUp)），pot/thorn 装甲虫和尖刺虫占的比例，
+ // wk 是 Boss 血量/走速/吐虫频率，wk.wv 是 Boss 吐的虫按第几波的速度算
+ {name:'虫群来袭',swarm:170,gun:{cd0:47,cd1:17,n0:5,n1:9,fly0:1.7,fly1:1.05,spdUp:.025,pot:.5,thorn:.72,wk:{hp:3700,v:.11,rv:.19,iv:1.2,spawn:100,rspawn:60,add:4,radd:5,cap:16,wv:2,sacT:110}},pop:1,ammo:[],f:k=>{}},
  {name:'一窝端',...EZ,f:k=>{const t=k.pile(410,G,6,3);k.B('tnt',410,t,26,26);k.S(340,690,170);k.row(['pot','tnt','pot'],340,690)}},
  {name:'叠罗汉',...EZ,f:k=>{k.S(380,720,250);const t=k.house(380,720,'bis','cooker',70);k.row(['bud','tnt','bud'],380,t);k.T('pot',288,720);k.T('pot',472,720)}},
  {name:'火烧图腾',...EZ,f:k=>{k.S(380,690,250);k.T('cactus',347,690);k.T('cactus',413,690);k.B('oil',380,690,24,32);k.T('pod',380,609);k.T('thorn',380,575);k.T('shroom',296,690);k.T('shroom',464,690)}},
@@ -171,7 +174,9 @@ function add(b,g){b.g=g;if(g.kind==='shot')b.collisionFilter.group=-1;Composite.
 // 密度减半：植物放大 1.4 倍后面积翻倍，不减的话互相一挤一压就自己把自己压死了
 function spawnT(t,x,y){const d=TG[t],o={density:.0005,friction:d.sh?.8:.6,restitution:.1};
   const b=d.sh==='tri'?Bodies.polygon(x,y,3,d.r,{...o,angle:-2.618}):d.sh?Bodies.rectangle(x,y,d.w,d.h,o):Bodies.circle(x,y,d.r,o);return add(b,{kind:'target',t,hp:d.hp,max:d.hp,r:d.r})}
-function load(i,carry=[]){build(LV[i].f,LV[i].ammo.concat(carry),i);S.pop=LV[i].pop;S.supply=carry.slice();const n=LV[i].swarm;if(n)S.gun={tot:n,left:n,cd:50,hold:null,bul:[],hp:GUN.hp,kt:0,fc:0,bt:0}}
+function load(i,carry=[]){build(LV[i].f,LV[i].ammo.concat(carry),i);S.pop=LV[i].pop;S.supply=carry.slice();const n=LV[i].swarm;
+  if(n){const g=LV[i].gun||{},wk=g.wk;S.gun={tot:n,left:n,cd:50,hold:null,bul:[],hp:GUN.hp,kt:0,fc:0,bt:0,wv:0,mt:null,me:null,
+    d:Object.assign({},GUNDEF,g,{wk:Object.assign({},GUNDEF.wk,wk)})}}}
 // 进入普通关卡时，把库存里的导弹全部装进弹药栏（只记在 S.supply，过关才真正从库存里扣）
 function takeSupply(i){if(LV[i].swarm)return[];const out=[];for(const t of Object.keys(save.stock)){for(let n=save.stock[t]|0;n>0&&out.length<SHOP_MAX;n--)out.push(t);if(out.length>=SHOP_MAX)break}return out}
 function startLevel(i){const carry=takeSupply(i);load(i,carry);track('enter',{lv:i+1});if(carry.length)say('补给弹 +'+carry.length+' 已装入弹药栏',W/2,300,26,'#ffe14a',1.5)}
@@ -410,14 +415,33 @@ function tick(){
 
 // ---------- 机枪关：按住屏幕连发，虫群飞向炮台，清完后 Boss 从右边走过来 ----------
 // 手感都在这几个数上：r=火箭大小（普通火箭弹是 11），rate=几帧一发，spd=子弹速度，dmg=每发伤害，hp=防线能被撞几次
-const GUN={rate:4,spd:17,dmg:8,hp:10,r:6};
-// 会飞的：不参与物理碰撞，每帧自己朝炮台飞
-function mkFly(b){b.collisionFilter.mask=0;b.g.fly={sp:1.1+Math.random()*.9,ph:Math.random()*6.28};return b}
-function gunTick(){const g=S.gun,mx=OX+4,my=OY+2;if(S.over)return;
-  if(g.left>0){if(--g.cd<=0){const top=Math.random()<.3,n=Math.min(g.left,3+(Math.random()*4|0)),x0=top?240+Math.random()*260:W+40,y0=top?-50:150+Math.random()*480,done=1-g.left/g.tot;
-    for(let i=0;i<n;i++){const r=Math.random();mkFly(spawnT(r<done*.3?'pot':r>.9?'thorn':'bud',x0+(Math.random()-.5)*40+(top?0:i*10),y0+(Math.random()-.5)*90-(top?i*10:0)))}
-    g.left-=n;g.cd=75-done*30}}
-  else if(!g.bs&&!targets().length&&++g.bt>50){g.bs={x:WK.x0,d:0,hp:WK.hp,t:0,flash:0,roar:0,dying:0,dead:0,ct:0};say(WK.n+' 来了!',W/2,300,40,'#ff8a3a',2.2)}
+const GUN={rate:4,spd:17,dmg:7,hp:10,r:6};
+// 机枪关的默认难度（关卡的 gun 字段可逐项覆盖，将来做新机枪关或调某关难度只改关卡配置）
+const GUNDEF={cd0:75,cd1:30,n0:3,n1:7,fly0:1.1,fly1:.9,spdUp:0,pot:.3,thorn:.9,
+  wk:{hp:2400,v:.12,rv:.2,iv:1.3,spawn:160,rspawn:100,add:3,radd:4,cap:14,wv:0,sacT:150}};
+// 会飞的：不参与物理碰撞，每帧自己朝炮台飞。wv 是第几波，每波速度×(1+wv*spdUp)，越往后越快
+function mkFly(b,d,wv){b.collisionFilter.mask=0;b.g.fly={sp:(d.fly0+Math.random()*d.fly1)*(1+wv*d.spdUp),ph:Math.random()*6.28};return b}
+function gunTick(){const g=S.gun,d=g.d,mx=OX+4,my=OY+2;if(S.over)return;
+  if(g.left>0){if(--g.cd<=0){const n=Math.min(g.left,d.n0+(Math.random()*(d.n1-d.n0)|0)),done=1-g.left/g.tot,wv=g.wv++;
+    for(let i=0;i<n;i++){const r=Math.random();
+      // 前 60 只只从右边出；第 60 只起多方向（上方、左上、右上角等）只持续 3 秒，之后恢复只从右边出；
+      // 最后剩下 12 只左右时再来 1 秒多方向（始终不从下面出）
+      let x,y,multi=false;const cnt=g.tot-g.left+i;
+      if(cnt>=60){if(g.mt==null)g.mt=S.t;multi=S.t-g.mt<180}
+      if(cnt>=g.tot-12){if(g.me==null)g.me=S.t;if(S.t-g.me<60)multi=true}
+      if(!multi){x=W+30+Math.random()*50;y=100+Math.random()*470}
+      else{
+        const z=Math.random();
+        if(z<.4){x=W+30+Math.random()*50;y=100+Math.random()*470}
+        else if(z<.65){x=60+Math.random()*450;y=-40-Math.random()*40}
+        else if(z<.8){x=-30-Math.random()*40;y=80+Math.random()*300}
+        else if(z<.9){x=W+20+Math.random()*50;y=20+Math.random()*100}
+        else{x=-20-Math.random()*40;y=20+Math.random()*90}
+      }
+      x+=(Math.random()-.5)*30;y=Math.max(-60,Math.min(640,y+(Math.random()-.5)*30));
+      mkFly(spawnT(r<done*d.pot?'pot':r>d.thorn?'thorn':'bud',x,y),d,wv)}
+    g.left-=n;g.cd=d.cd0-done*d.cd1}}
+  else if(!g.bs&&!targets().length&&++g.bt>50){g.bs={x:WK.x0,lx:WK.x0,d:0,hp:d.wk.hp,max:d.wk.hp,t:0,flash:0,roar:0,dying:0,dead:0,ct:0,ko:0,arr:0,si:(Math.random()*WK.sacs.length)|0,st:0};say(WK.n+' 来了!',W/2,300,40,'#ff8a3a',2.2)}
   const ts=targets(),b=g.bs&&!g.bs.dying&&!g.bs.dead?g.bs:null,by=b?wkY(b):0;
   for(const o of ts){const f=o.g.fly;if(!f||o.g.gone)continue;const dx=mx-o.position.x,dy=my-30-o.position.y,d=Math.hypot(dx,dy)||1,w=Math.sin(S.t*.07+f.ph)*1.3;
     if(d<44){const {x,y}=o.position;kill(o);g.hp--;sfx('hurt');puff(x,y,'#ff5ad0',10,4);say('防线 -1',OX+40,OY-70,24,'#ff3b2e',.8);S.shake=.3;S.flash=.06;if(g.hp<=0){finish(false);return}continue}
@@ -426,27 +450,36 @@ function gunTick(){const g=S.gun,mx=OX+4,my=OY+2;if(S.over)return;
   for(let i=g.bul.length-1;i>=0;i--){const q=g.bul[i];q.x+=q.vx;q.y+=q.vy;let hit=q.x<-20||q.x>W+20||q.y<-20||q.y>G;
     if(!hit)for(const o of ts)if(!o.g.gone&&o.g.hp>0&&Math.hypot(q.x-o.position.x,q.y-o.position.y)<ext(o)+5){hurt(o,GUN.dmg,'hit');hit=true;break}
     // 巨兽：肚子下面发光的囊是弱点（三倍伤害），背甲和头是普通伤害
-    if(!hit&&b&&b.hp>0){const crit=Math.hypot(q.x-(b.x+WK.sac[0]),q.y-(by+WK.sac[1]))<WK.sac[2]+3;
+    if(!hit&&b&&b.hp>0){const sc=WK.sacs[b.si],crit=Math.hypot(q.x-(b.x+sc[0]),q.y-(by+sc[1]))<sc[2]+3;
       if(crit||Math.hypot(q.x-b.x,q.y-(by-15))<80||Math.hypot(q.x-(b.x-100),q.y-(by+12))<34){hit=true;b.hp-=GUN.dmg*(crit?3:1);b.flash=.12;
-        if(crit&&S.t-b.ct>35){b.ct=S.t;say('弱点!',q.x,q.y-24,22,'#fff06a',.5);goo(q.x,q.y,'#fff06a',4,5)}
+        if(crit){b.flash=.2;b.ko=Math.min(60,(b.ko||0)+3);S.shake=Math.max(S.shake||0,.26);S.flash=Math.max(S.flash||0,.05);
+          goo(q.x,q.y,'#fff06a',6,6);chips(q.x,q.y,'#fff06a',4);S.fx.push({ring:1,x:q.x,y:q.y,life:.22,R:30});
+          if(S.t-b.ct>20){b.ct=S.t;b.lx=Math.min(500,b.lx+12);b.ko=Math.min(60,b.ko+6);S.stop=Math.max(S.stop||0,2);sfx('step');say('弱点命中!',q.x,q.y-26,24,'#fff06a',.6)}}
         if(b.hp<=0){b.dying=110;sfx('bigboom');S.slow=1.6;S.zoom={x:Math.min(W-70,b.x),y:by};S.score+=3000;grantCoins(200);say(WK.n+' 倒下了!',W/2,300,40,'#fff06a',2.4);for(const o of ts){o.g.last='boom';dead.add(o)}}}}
     if(hit){g.bul.splice(i,1);if(q.y<=G&&q.x>=0&&q.x<=W&&q.y>=0)sfx('hit');if(q.y<=G&&S.fx.length<300)S.fx.push({sp:1,x:q.x,y:q.y,vx:-q.vx*.2+(Math.random()-.5)*5,vy:-q.vy*.2-2,life:.2,col:'#ffd65c'})}}}
 
 // ---------- 机枪关 Boss：裂地巨兽 ----------
 // 四条长腿的甲壳巨兽，从屏幕右边一步一步走进来（每落一脚地面震一下），走到 x1 之后放慢，但一直在逼近炮台，走到 xEnd 就把炮台踩扁。
 // 它每隔一阵张嘴吐出几只飞虫；血量掉到 35% 以下狂暴：走得更快、吐得更多。
-const WK={n:'裂地巨兽',hp:2400,x0:W+230,x1:400,xEnd:250,stride:90,legs:[-130,-55,55,130],sac:[-5,50,30]};
+// sacs：弱点囊可能出现的位置（相对身体中心的 dx,dy,半径），每隔 sacT 帧随机换一处，不会连续待在同一处
+const WK={n:'裂地巨兽',hp:2400,x0:W+230,x1:400,xEnd:250,stride:90,legs:[-130,-55,55,130],sacs:[[-5,50,30],[-78,56,26],[-128,-30,25],[42,68,26]]};
 const wkY=b=>G-190+Math.sin(b.d/WK.stride*12.57)*4+(b.dead?55:b.dying>0?(110-b.dying)*.5:0);
 // 一条腿的脚在哪：落地阶段脚钉在地上不动（相对身体往后退），抬腿阶段划一道弧迈到前面；n 是第几步，变了就是刚落地
 function wkFoot(b,i){const p=b.d/WK.stride+i*.5+(i>1?.25:0),n=Math.floor(p),f=p-n,L=WK.stride,hx=b.x+WK.legs[i];
   return f<.7?{x:hx-.35*L+L*f,y:G,n}:{x:hx+.35*L-.7*L*(f-.7)/.3,y:G-Math.sin((f-.7)/.3*3.14)*34,n}}
 function wkTick(){const g=S.gun,b=g.bs;if(b.flash>0)b.flash-=1/60;if(b.roar>0)b.roar-=1/60;if(b.dead||S.over)return;
   if(b.dying>0){b.dying--;if(b.dying%7===0){sfx('boom');const x=b.x-110+Math.random()*220,y=wkY(b)-70+Math.random()*130,c=['#ff8a3a','#fff06a','#c8ff3a','#b5481f'][(b.dying/7)&3];goo(x,y,c,22,12);splat(x,y,30,c,1);puff(x,y,'#fff',8,5);S.fx.push({ring:1,x,y,life:.35,R:70});S.shake=.5;S.flash=.08;if(b.dying%21===0)lensFly(x,y,c,1)}if(!b.dying)b.dead=1;return}
-  const rage=b.hp<WK.hp*.35,inn=b.x>WK.x1,v=inn?1.3:rage?.2:.12,n0=WK.legs.map((_,i)=>wkFoot(b,i).n);b.x-=v;b.d+=v;
+  const d=g.d.wk,rage=b.hp<b.max*.35,inn=b.lx>WK.x1;if(!inn)b.arr=1;const v=inn?d.iv:rage?d.rv:d.v,n0=WK.legs.map((_,i)=>wkFoot(b,i).n);
+  b.lx-=v;b.d+=v;
+  // 弱点被打中会被打得往后退：ko 是盖在行进位置 lx 上的后退偏移，慢慢滑回去，所以只会顿一下、不会一直被推着走
+  if(b.ko>0){b.ko*=.91;if(b.ko<.1)b.ko=0}
+  b.x=b.lx+b.ko;
+  if(++b.st>=d.sacT){b.st=0;const n=WK.sacs.length;let ni=b.si;while(ni===b.si)ni=(Math.random()*n)|0;b.si=ni;const sc=WK.sacs[ni],sx=b.x+sc[0],sy=wkY(b)+sc[1];
+    S.fx.push({ring:1,x:sx,y:sy,life:.3,R:sc[2]+18});say('弱点转移!',sx,sy-42,18,'#fff06a',.6)}
   WK.legs.forEach((_,i)=>{const f=wkFoot(b,i);if(f.n!==n0[i]){if(i<2)sfx('step');puff(f.x,G-4,'#8a7a6a',6,2.5);S.shake=Math.max(S.shake||0,inn?.24:.1)}});
   if(rage&&!b.raged){b.raged=1;b.roar=1;say('狂暴!',b.x-40,wkY(b)-120,40,'#ff3b2e',1.4);S.shake=.5}
-  if(b.x<=WK.xEnd){say('炮台被踩扁了!',W/2,300,36,'#ff3b2e',1.6);S.shake=.6;g.hp=0;finish(false);return}
-  if(!inn&&++b.t%(rage?100:160)===0){b.roar=.8;const y=wkY(b);for(let i=0;i<(rage?4:3)&&targets().length<14;i++)mkFly(spawnT('bud',b.x-128-Math.random()*20,y+22+(i-1)*24))}}
+  if(b.lx<=WK.xEnd){say('炮台被踩扁了!',W/2,300,36,'#ff3b2e',1.6);S.shake=.6;g.hp=0;finish(false);return}
+  if(b.arr&&++b.t%(rage?d.rspawn:d.spawn)===0){b.roar=.8;const y=wkY(b);for(let i=0;i<(rage?d.radd:d.add)&&targets().length<d.cap;i++)mkFly(spawnT('bud',b.x-128-Math.random()*20,y+22+(i-1)*24),g.d,Math.min(g.wv,d.wv))}}
 
 // ---------- Boss：虚空之母 ----------
 // 一株占了半个屏幕的巨型母体，本体打不动，身上挂着三个发光的弱点囊，全部打爆才算赢。
@@ -707,19 +740,13 @@ function drawBoss(T){const B=S.boss,bx=BOSS.x,by=BOSS.y,R=BOSS.R,sh=B.dying>0?(M
   for(let i=0;i<7;i++){const u=.1+i*.133,a=mp(u-.05,s0),b=mp(u+.05,s0);C.beginPath();C.moveTo(a[0],a[1]);C.lineTo((a[0]+b[0])/2,(a[1]+b[1])/2+(i%2?8:13)*tk);C.lineTo(b[0],b[1]);C.closePath();C.fill();C.stroke()}
   for(let i=0;i<5;i++){const u=.2+i*.15,a=mp(u-.045,s1),b=mp(u+.045,s1);C.beginPath();C.moveTo(a[0],a[1]);C.lineTo((a[0]+b[0])/2,(a[1]+b[1])/2-9*tk);C.lineTo(b[0],b[1]);C.closePath();C.fill();C.stroke()}
   C.restore()}
-function drawWalker(T){const b=S.gun.bs,x=b.x,y=wkY(b),dk=b.dead,hit=b.flash>0||b.dying>0,rage=b.hp<WK.hp*.35,sh=b.dying>0?(Math.random()-.5)*8:0;
+function drawWalker(T){const b=S.gun.bs,x=b.x,y=wkY(b),dk=b.dead,hit=b.flash>0||b.dying>0,rage=b.hp<b.max*.35,sh=b.dying>0?(Math.random()-.5)*8:0;
   C.save();C.translate(sh,sh*.5);C.lineCap=C.lineJoin='round';
   // 腿：髋 → 高高拱起的膝关节 → 爪子
   const leg=(i,col)=>{const f=wkFoot(b,i),k=Math.sign(WK.legs[i]),hx=x+WK.legs[i]*.45,hy=y+6,kx=(hx+f.x)/2+k*40,ky=hy-64+(y-(G-190))*.5;
     for(const [lw,c] of [[16,INK],[10,col]]){C.beginPath();C.moveTo(hx,hy);C.lineTo(kx,ky);C.lineTo(f.x,f.y-6);C.strokeStyle=c;C.lineWidth=lw;C.stroke()}
     dot(kx,ky,9,INK);dot(kx,ky,6,dk?'#5a4a3a':'#ffb347');blob([[f.x-15,f.y+2],[f.x-k*4,f.y-18],[f.x+15,f.y+2]]);ink('#f4efe4',2.2)};
   leg(1,dk?'#2a2420':'#6a2a14');leg(2,dk?'#2a2420':'#6a2a14');
-  // 弱点囊：吊在肚子下面，一闪一闪
-  const [sx,sy,sr]=WK.sac,pu=.5+.5*Math.sin(T*(rage?12:6));
-  C.beginPath();C.moveTo(x+sx-12,y+18);C.lineTo(x+sx,y+sy);C.lineTo(x+sx+12,y+18);C.strokeStyle=INK;C.lineWidth=9;C.stroke();
-  if(!dk){dot(x+sx,y+sy,sr+8+pu*6,`rgba(255,240,106,${.18+pu*.14})`)}
-  wcirc(x+sx,y+sy,sr,311,1.5);ink(dk?'#5a4a3a':hit?'#ffffff':'#fff06a',2.8);
-  if(!dk){dot(x+sx,y+sy+3,sr*.55,'#ff9a3a');dot(x+sx-sr*.3,y+sy-sr*.35,sr*.2,'rgba(255,255,255,.8)')}
   // 背甲：一节一节的壳，背上一排骨刺
   for(let i=0;i<5;i++){const u=-70+i*35,ty=y-52-28*Math.cos(u/70*1.2);blob([[x+u-11,ty+8],[x+u+(i-2)*4,ty-26-(i%2)*8],[x+u+11,ty+8]]);ink('#f4efe4',2.2)}
   blob([[-104,20],[-96,-30],[-58,-66],[0,-80],[58,-68],[98,-30],[106,20],[52,32],[-52,32]].map(q=>[x+q[0],y+q[1]]));ink(dk?'#2a2420':hit?'#e0946a':'#b5481f',3.4);
@@ -732,6 +759,12 @@ function drawWalker(T){const b=S.gun.bs,x=b.x,y=wkY(b),dk=b.dead,hit=b.flash>0||
   if(mo>.5){dot(hx-26,hy+19,9,'#16040a')}
   eye(hx-17,hy-4,9,ec,-1,dk||b.dying>0);eye(hx-2,hy-17,6,ec,-1,dk||b.dying>0);eye(hx+6,hy+4,5,ec,-1,dk||b.dying>0);
   leg(0,dk?'#3a2a24':'#8a3a1a');leg(3,dk?'#3a2a24':'#8a3a1a');
+  // 弱点囊：发光的囊，会换位置；一闪一闪
+  {const [sx,sy,sr]=WK.sacs[b.si],pu=.5+.5*Math.sin(T*(rage?12:6)),gx=x+sx,gy=y+sy;
+   C.beginPath();C.moveTo(x+sx*.35,y+sy*.35);C.lineTo(gx,gy);C.strokeStyle=INK;C.lineWidth=9;C.stroke();
+   if(!dk){dot(gx,gy,sr+8+pu*6,`rgba(255,240,106,${.18+pu*.14})`)}
+   wcirc(gx,gy,sr,311,1.5);ink(dk?'#5a4a3a':hit?'#ffffff':'#fff06a',2.8);
+   if(!dk){dot(gx,gy+3,sr*.55,'#ff9a3a');dot(gx-sr*.3,gy-sr*.35,sr*.2,'rgba(255,255,255,.8)')}}
   C.restore()}
 // 触手：从身体伸到它这回合守着的位置，末端一个拍子，虚线圈是会被拍飞的范围
 function drawTent(T){const B=S.boss;if(B.dying>0||B.dead)return;const x0=352,y0=625,k=B.swat>0?Math.sin(B.swat/14*3.14)*26:0,x1=B.tx+Math.sin(T*3)*6-k,y1=B.ty+Math.cos(T*2.3)*6,cx=(x0+x1)/2-52,cy=(y0+y1)/2+(y1<y0?-34:44);
@@ -1027,8 +1060,8 @@ function drawWorld(){BOF=(performance.now()/170|0)%3;BO=NATIVE?0:BOF;C=ctx;const
     else{C.globalAlpha=Math.min(1,f.life*2)*(f.sm?.75:1);C.beginPath();C.arc(f.x,f.y,f.r,0,7);C.fillStyle=f.col;C.fill();C.strokeStyle=INK;C.lineWidth=1.3;C.stroke();C.globalAlpha=1}}});
   onRec('scr',null,()=>{WT();if(S.flash>0){if(NATIVE){C.globalAlpha=Math.min(.7,S.flash*7);C.box(0,-DY,W,SH,'#fff4dc');C.globalAlpha=1}else{C.fillStyle=`rgba(255,244,220,${Math.min(.7,S.flash*7)})`;C.fillRect(0,-DY,W,SH)}}});
   if(!NATIVE){hudB();hudT1()}
-  ST();if(S.comboT>0&&S.kills>=3&&NATIVE){txtSpr(NAT3,'×'+S.kills+' 连杀',34,'#ff3b2e',7,W-18,128+TOFF,'right',Math.min(1,S.comboT*2),1+Math.max(0,S.comboT-1.4)*2.5,-.08)}
-  else if(S.comboT>0&&S.kills>=3){const z=1+Math.max(0,S.comboT-1.4)*2.5;C.save();C.translate(W-18,128+TOFF);C.scale(z,z);C.rotate(-.08);C.font='700 34px '+FONT;C.textAlign='right';C.lineJoin='round';C.lineWidth=7;C.strokeStyle=INK;C.globalAlpha=Math.min(1,S.comboT*2);C.strokeText('×'+S.kills+' 连杀',0,0);C.fillStyle='#ff3b2e';C.fillText('×'+S.kills+' 连杀',0,0);C.restore()}
+  ST();if(S.comboT>0&&S.kills>=3&&NATIVE){txtSpr(NAT3,'×'+S.kills+' 连杀',34,'#ff3b2e',7,W-18,158+TOFF,'right',Math.min(1,S.comboT*2),1+Math.max(0,S.comboT-1.4)*2.5,-.08)}
+  else if(S.comboT>0&&S.kills>=3){const z=1+Math.max(0,S.comboT-1.4)*2.5;C.save();C.translate(W-18,158+TOFF);C.scale(z,z);C.rotate(-.08);C.font='700 34px '+FONT;C.textAlign='right';C.lineJoin='round';C.lineWidth=7;C.strokeStyle=INK;C.globalAlpha=Math.min(1,S.comboT*2);C.strokeText('×'+S.kills+' 连杀',0,0);C.fillStyle='#ff3b2e';C.fillText('×'+S.kills+' 连杀',0,0);C.restore()}
   // 飞向镜头的汁液团
   onRec('scr',null,()=>{WT();
   for(let i=S.fly.length-1;i>=0;i--){const f=S.fly[i];
@@ -1084,17 +1117,27 @@ function hudB(){WT();const sp=tsp();
   // 弹药栏：瞄准时点一下换弹
   if(S.ammo.length){wrect(TX-27,G+9,(S.ammo.length-1)*sp+54,54,81);ink('#3a2a24',2.2);
     S.ammo.forEach((t,i)=>{const x=TX+i*sp;if(i===S.sel&&S.state==='aim'){const bw=Math.min(36,Math.max(18,sp-4));wrect(x-bw/2,G+13,bw,46,82,.6);ink('#f2d23a',2)}drawShot(t,x,TY+3,-1.571,AM[t].r*.95*Math.min(1,sp/34))})}
-  WT();if(UI.mode!=='home'&&UI.mode!=='about'){C.font='700 16px '+FONT;C.textAlign='left';C.fillStyle=LITE;C.fillText(S.gun?'虫群 '+(S.gun.left+targets().length):'植物 '+targets().length,14,G+34);C.fillText(S.rogue?'防线 '+RG.hp:S.gun?'防线 '+Math.max(0,S.gun.hp)+'   得分 '+S.score:'得分 '+S.score,14,G+58);}
+  WT();
 }
 // 顶栏下面的提示条和 Boss 血条
-function curTip(){const wk=S.gun&&S.gun.bs;let tip='';if(S.gun)tip=wk?(wk.x<=WK.x1+60&&wk.t<240&&wk.hp>0?'打它肚子下面发光的囊！别让它走到炮台':''):S.gun.fc<25?'按住屏幕连发扫射，别让虫群冲到炮台！':'';
+function curTip(){const wk=S.gun&&S.gun.bs;let tip='';if(S.gun)tip=wk?(wk.x<=WK.x1+60&&wk.t<240&&wk.hp>0?'打它身上发光的弱点囊，会换位置！别让它走到炮台':''):S.gun.fc<25?'按住屏幕连发扫射，别让虫群冲到炮台！':'';
   else if(S.state==='aim'&&S.drag){const q=pull();tip=q&&q.l>CANCEL_R&&inCancel(S.drag)?'松手取消发射':''}
   else if(S.state==='aim'&&S.ammo.length){const a=AM[S.ammo[S.sel]||S.ammo[0]];tip=S.boss&&S.boss.turn===0?'打爆三个发光的弱点囊！合上的打不动，别进触手的圈':a.tip}
   else if(S.state==='fly'&&S.cur&&!S.cur.g.gone&&!S.cur.g.used&&!S.cur.g.hit&&(S.cur.g.type==='chili'||S.cur.g.type==='guided'))tip=S.cur.g.type==='chili'?'现在点屏幕分裂！':'点一下你想打的位置！';
   return tip&&!S.over&&UI.mode==='play'?tip:''}
-function bossF(){const wk=S.gun&&S.gun.bs;return wk?Math.max(0,wk.hp)/WK.hp:S.boss?S.boss.cores.reduce((a,c)=>a+(c.g.gone?0:Math.max(0,c.g.hp)),0)/(3*S.boss.hp):-1}
-function hudT1(){ST();const wk=S.gun&&S.gun.bs;if(S.boss||wk){const f=bossF();wrect(W/2-150,92+TOFF,300,16,84,.6);ink('#2a1444',2.2);if(f>0){wrect(W/2-147,95+TOFF,294*f,10,85,.4);C.fillStyle='#ff3b6a';C.fill()}label(wk?WK.n:BTIER[S.boss.tier].n,W/2,130+TOFF,16,LITE,4)}
-  const tip=curTip();if(tip){C.font='700 16px '+FONT;C.textAlign='center';const w=C.measureText(tip).width+30;wrect(W/2-w/2,50+TOFF,w,32,5);ink(PAPER);C.fillStyle=INK;C.fillText(tip,W/2,72+TOFF)}}
+function bossF(){const wk=S.gun&&S.gun.bs;return wk?Math.max(0,wk.hp)/wk.max:S.boss?S.boss.cores.reduce((a,c)=>a+(c.g.gone?0:Math.max(0,c.g.hp)),0)/(3*S.boss.hp):-1}
+function hudT1(){ST();const wk=S.gun&&S.gun.bs;if(S.boss||wk){const f=bossF();wrect(W/2-150,170+TOFF,300,16,84,.6);ink('#2a1444',2.2);if(f>0){wrect(W/2-147,173+TOFF,294*f,10,85,.4);C.fillStyle='#ff3b6a';C.fill()}label(wk?WK.n:BTIER[S.boss.tier].n,W/2,206+TOFF,16,LITE,4)}
+  const tip=curTip();if(tip){C.font='700 16px '+FONT;C.textAlign='center';const w=C.measureText(tip).width+30;wrect(W/2-w/2,50+TOFF,w,32,5);ink(PAPER);C.fillStyle=INK;C.fillText(tip,W/2,72+TOFF)}
+  // 战斗数据条（虫群/植物、防线、得分）：从底部挪到顶栏下面，字更大、深色底加金边更醒目
+  if(UI.mode==='play'){
+    const P=[];if(S.gun)P.push(['虫群 '+(S.gun.left+targets().length),'#fff2b8'],['防线 '+Math.max(0,S.gun.hp),'#ff9d8a']);else{P.push(['植物 '+targets().length,'#fff2b8']);if(S.rogue)P.push(['防线 '+RG.hp,'#ff9d8a'])}
+    P.push(['得分 '+S.score,'#ffe14a']);
+    const fs=21;C.font='700 '+fs+'px '+FONT;C.textAlign='left';let tw=0;const ws=P.map(p=>{const w=C.measureText(p[0]).width;tw+=w;return w});const gap=16;tw+=gap*(P.length-1);
+    const ph=36,py=88+TOFF,px=W/2-tw/2-15,pw=tw+30,pr=ph/2;
+    C.beginPath();C.moveTo(px+pr,py);C.lineTo(px+pw-pr,py);C.quadraticCurveTo(px+pw,py,px+pw,py+pr);C.lineTo(px+pw,py+ph-pr);C.quadraticCurveTo(px+pw,py+ph,px+pw-pr,py+ph);C.lineTo(px+pr,py+ph);C.quadraticCurveTo(px,py+ph,px,py+ph-pr);C.lineTo(px,py+pr);C.quadraticCurveTo(px,py,px+pr,py);C.closePath();
+    C.fillStyle='rgba(23,17,15,.58)';C.fill();C.strokeStyle='rgba(255,225,130,.55)';C.lineWidth=1.8;C.stroke();
+    let x=px+15;for(let i=0;i<P.length;i++){label(P[i][0],x,py+ph/2+7.5,fs,P[i][1],5,'left');x+=ws[i]+gap}
+  }}
 // 顶栏按钮 + 关卡名（按钮每帧都要登记点击区域，画不画看内容变没变）
 const topOn=()=>S&&UI.mode!=='menu'&&UI.mode!=='home'&&UI.mode!=='about'&&UI.mode!=='shop';
 function hudT0(){setBtn(12);
@@ -1103,30 +1146,36 @@ function hudT0(){setBtn(12);
   if(UI.mode==='play')label('金币 '+(save.coins|0)+(S.supply&&S.supply.length?'   补给 '+S.supply.length:''),12,150+TOFF,16,'#f2d23a',4,'left');
   const ty=TB.y+TB.h/2+7;if(S.rogue)label((S.boss?'Boss · ':'')+'第 '+RG.stage+' 波 · '+(RG.score+S.score)+' 分',TCX,ty,19,LITE,5);else label((S.lv+1)+' · '+LV[S.lv].name,TCX,ty,21,LITE,5)}
 const NOOP=new Proxy({},{get:(t,k)=>k==='measureText'?()=>({width:0}):()=>{},set:()=>true});
-const HT=Math.ceil(140+TOFF),HB=H-G,mk=(h)=>{const c=document.createElement('canvas');c.width=Math.round(W*SCL);c.height=Math.ceil(h*SCL);c.v=0;c.sig='';return c};
+const HT=Math.ceil(216+TOFF),HB=H-G,mk=(h)=>{const c=document.createElement('canvas');c.width=Math.round(W*SCL);c.height=Math.ceil(h*SCL);c.v=0;c.sig='';return c};
 const hudTop=NATIVE?mk(HT):null,hudBot=NATIVE?mk(HB):null;
 function hudPass(c,y0,sig,fn){const ch=sig!==c.sig,x=c.getContext('2d'),ob=BO;BO=0;if(ch){x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,c.width,c.height);c.sig=sig;c.v++}
   C=ch?x:NOOP;YO=y0;HALO=true;try{fn()}finally{C=ctx;YO=0;HALO=false;BO=ob}}
 function drawHud(){const on=topOn(),bot=S&&UI.mode!=='shop'&&!((UI.mode==='home'||UI.mode==='about')&&homeBg);
-  hudPass(hudTop,0,on?[UI.mode,S.rogue?RG.stage+'/'+(RG.score+S.score):S.lv,curTip(),bossF().toFixed(3),CFG.line,S&&S.gun?1:0,SET?1:0,PRESS&&PRESS.in?PRESS.x+','+PRESS.y:'',save.coins|0,S.supply?S.supply.length:0].join('|'):'-',()=>{if(on){ST();hudT0();hudT1()}});
-  hudPass(hudBot,DY+G,bot?[UI.mode,S.ammo.join(),S.sel,S.state,S.gun?S.gun.left+targets().length+'/'+S.gun.hp:targets().length,S.rogue?RG.hp:'',S.score,save.coins|0,S.supply?S.supply.length:0].join('|'):'-',()=>{if(bot)hudB()})}
+  hudPass(hudTop,0,on?[UI.mode,S.rogue?RG.stage+'/'+(RG.score+S.score):S.lv,curTip(),bossF().toFixed(3),CFG.line,S&&S.gun?1:0,SET?1:0,PRESS&&PRESS.in?PRESS.x+','+PRESS.y:'',save.coins|0,S.supply?S.supply.length:0,S.gun?S.gun.left+targets().length+'/'+Math.max(0,S.gun.hp):targets().length,S.rogue?RG.hp:'',S.score].join('|'):'-',()=>{if(on){ST();hudT0();hudT1()}});
+  hudPass(hudBot,DY+G,bot?[UI.mode,S.ammo.join(),S.sel,S.state].join('|'):'-',()=>{if(bot)hudB()})}
 // ---------- 选关页（新设计稿，见 design/level-select/mockup.png） ----------
 // 素材在 assets/resources/level-select/：bg 是干净背景（温室标题/副标题卷轴/首页按钮/底部肉鸽按钮都画在图里），
 // card-*.png 是 5 种卡片底板（2 倍设计尺寸 240x150，卡片本体 204x112 居中，对应设计 102x56）
-const M_X0=44,M_RY0=220.5,M_DX=116,M_RDY=74,M_CW=102,M_CH=56;
+const M_X0=44,M_DX=116,M_CW=102,M_CH=56;
 function drawMenu(){
   BTN=[];
   // 背景分三段画：顶部温室+标题钉在顶上，底部肉鸽按钮+残垣钉在底下，中间纯暗红纹理拉伸填满（长屏手机多出来的高度都给中间）
   // 底部为了给关卡卡片腾出上下空间，切掉最下面一截装饰（只截不缩，画面不变形）
   const s=540/menuBg.width, ih=menuBg.height, HEAD=306, FOOT=1284, FOOT_CUT=1606;
   const hy=HEAD*s, fh=(FOOT_CUT-FOOT)*s, fy=SH-fh;
-  C.drawImage(menuBg,0,0,menuBg.width,HEAD,0,0,W,hy);
-  if(fy>hy+0.5)C.drawImage(menuBg,0,HEAD,menuBg.width,FOOT-HEAD,0,hy,W,fy-hy);
+  // 首页按钮画在顶图里（设计坐标中心 y=33）：整条顶图往下挪，让首页和微信胶囊同一行居中
+  const hd=Math.max(0,TB.y+TB.h/2-33);
+  // 中间暗红纹理从屏幕最上面一直铺到下方按钮，顶图压在它上面，多出来的顶边用渐隐藏住接缝
+  if(fy>hd+hy+0.5)C.drawImage(menuBg,0,HEAD,menuBg.width,FOOT-HEAD,0,0,W,fy);
+  C.drawImage(menuBg,0,0,menuBg.width,HEAD,0,hd,W,hy);
+  // 渐隐只盖顶图上沿一条（首页按钮从图顶往下 13 开始，别把它压暗）
+  const gh=Math.min(12,hd*.35);
+  if(gh>0){const g=C.createLinearGradient(0,hd,0,hd+gh);g.addColorStop(0,'rgba(82,32,32,1)');g.addColorStop(.6,'rgba(82,32,32,.55)');g.addColorStop(1,'rgba(82,32,32,0)');C.fillStyle=g;C.fillRect(0,hd,W,gh)}
   C.drawImage(menuBg,0,FOOT,menuBg.width,FOOT_CUT-FOOT,0,fy,W,fh);
   const open=save.stars.filter(s=>s>0).length;
-  // 960 高时和设计稿一致（卡片放大、行距加大后整体下移一点）；长屏手机上把网格在上下空档里居中
-  const dy0=(SH-960)/2;
-  const cyOf=r=>M_RY0+dy0+r*M_RDY;
+  // 关卡网格紧跟在提示条下面（中间不留大片空白），行距按剩余高度撑开或收紧，底边不压到肉鸽按钮
+  const sp=Math.max(58,Math.min(86,(fy-12-(hd+hy+16)-64)/7)),cy0=hd+hy+16+32;
+  const cyOf=r=>cy0+r*sp;
   const mrr=(x,y,w,h,r)=>{r=Math.min(r,w/2,h/2);C.beginPath();C.moveTo(x+r,y);C.lineTo(x+w-r,y);C.quadraticCurveTo(x+w,y,x+w,y+r);C.lineTo(x+w,y+h-r);C.quadraticCurveTo(x+w,y+h,x+w-r,y+h);C.lineTo(x+r,y+h);C.quadraticCurveTo(x,y+h,x,y+h-r);C.lineTo(x,y+r);C.quadraticCurveTo(x,y,x+r,y);C.closePath()};
   const mlock=(x,y,s,col)=>{C.save();C.strokeStyle=col;C.lineWidth=Math.max(1.3,s*.2);C.lineCap='round';
     C.beginPath();C.arc(x,y-s*.2,s*.31,Math.PI,0);C.stroke();
@@ -1193,14 +1242,15 @@ function drawMenu(){
   const rx=58,ry=fy+3,rw=424,rh=90;
   BTN.push({x:rx,y:ry,w:rw,h:rh,fn:rgStart,oy:0});
   if(pressed(rx,ry,rw,rh)){mrr(58,fy+3,424,90,22);C.fillStyle='rgba(20,8,6,.22)';C.fill()}
-  // 左上角返回首页按钮（图里画好了）
-  const hx=13,hy2=13,hw=118,hh=40;
+  // 左上角返回首页按钮（图里画好了，跟着顶图下移到和胶囊同一行）
+  const hx=13,hy2=13+hd,hw=118,hh=40;
   BTN.push({x:hx,y:hy2,w:hw,h:hh,fn:home,oy:0});
-  if(pressed(hx,hy2,hw,hh)){mrr(13,13,118,40,12);C.fillStyle='rgba(20,8,6,.22)';C.fill()}
-  // 军械库入口（设计稿里没有，放在右上角、让开微信胶囊）+ 金币与肉鸽最佳纪录
-  btn(TB.r-92,TB.y,92,TB.h,'军械库','#e2c98f',openShop,INK);
-  label('金币 '+(save.coins|0)+(stockN()?'  库存 '+stockN():''),15,76,15,'#ffe14a',4,'left');
-  if(save.rg)label('肉鸽最佳：第 '+save.rg+' 波',15,97,14,'#ffe14a',4,'left');
+  if(pressed(hx,hy2,hw,hh)){mrr(13,13+hd,118,40,12);C.fillStyle='rgba(20,8,6,.22)';C.fill()}
+  // 军械库入口：放在胶囊下面靠右（和标题同一行，不挡标题）；金币与肉鸽最佳纪录放首页下面
+  const gy=TB.y+TB.h+8;
+  btn(W-14-92,gy,92,34,'军械库','#e2c98f',openShop,INK);
+  label('金币 '+(save.coins|0)+(stockN()?'  库存 '+stockN():''),15,gy+22,15,'#ffe14a',4,'left');
+  if(save.rg)label('肉鸽最佳：第 '+save.rg+' 波',15,gy+43,14,'#ffe14a',4,'left');
 }
 // ---------- 过关爆金币：金币从屏幕中间哒哒哒地喷出来，弹几下再嗖地飞进「本局金币」计数 ----------
 function mkCoinBurst(gain){return {gain:Math.max(0,gain|0),shown:0,spawned:0,total:Math.max(26,Math.min(44,20+Math.round((gain||0)/6))),wait:2,coins:[],done:false,alt:0,pulse:0}}
@@ -1825,5 +1875,5 @@ return {step,draw,down,move,up,cancel,bg,
     return save;
   },
   // 调试/自动测试用
-  debug:{get S(){return S},sim,aimCtx,get RG(){return RG},rgStart,rgPick,rgOffer,UPG,startLevel,buyAmmo,grantCoins,getSave:()=>save,SHOP,COIN,finish,get UI(){return UI},load,fire,tap,tick,down,LV,TG,targets,bodies,set noSave(v){noSave=v},OX,OY,VK,PMAX}};
+  debug:{get S(){return S},WK,sim,aimCtx,get RG(){return RG},rgStart,rgPick,rgOffer,UPG,startLevel,buyAmmo,grantCoins,getSave:()=>save,SHOP,COIN,finish,get UI(){return UI},load,fire,tap,tick,down,LV,TG,targets,bodies,set noSave(v){noSave=v},OX,OY,VK,PMAX}};
 }

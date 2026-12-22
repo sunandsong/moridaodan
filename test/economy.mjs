@@ -111,7 +111,7 @@ for (const mode of ['menu', 'shop', 'about', 'result']) {
 // 7) 选关页有手绘背景时的分支也要有军械库入口，并且开始关卡走 startLevel
 g.setMenuBg({ width: 941, height: 1672 });
 d.UI.mode = 'menu'; g.draw();
-g.down(500, 30); g.up();
+g.down(480, 73); g.up();
 assert.equal(d.UI.mode, 'shop', '手绘选关页的军械库按钮应可用');
 g.draw(); g.down(100, 850); g.up();
 assert.equal(d.UI.mode, 'menu');
