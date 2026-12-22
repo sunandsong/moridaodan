@@ -61,19 +61,19 @@ assert.equal(save.stock.sugar, 5, '金币不足时不应再买进来');
 assert.equal(save.coins, 10, '金币不足时不应扣钱');
 console.log('购买（库存不封顶）+ 金币不足拦截：ok');
 
-// 3) 补给弹自动带入普通关卡（每关最多带 4 枚）；失败/退出不扣，过关才扣
-d.startLevel(1);
+// 3) 补给弹自动带入 Boss 关（每关最多带 4 枚）；失败/退出不扣，过关才扣
+d.startLevel(9);
 assert.equal(d.S.supply.length, 4);
-assert.equal(d.S.ammo.length, d.LV[1].ammo.length + 4);
+assert.equal(d.S.ammo.length, d.LV[9].ammo.length + 4);
 assert.deepEqual(d.S.ammo.slice(-4), ['sugar', 'sugar', 'sugar', 'sugar']);
 d.finish(false);
 assert.equal(save.stock.sugar, 5, '失败不应扣补给弹');
-d.startLevel(1);
+d.startLevel(9);
 assert.equal(d.S.supply.length, 4, '重来时应重新带入同样的补给弹');
 d.finish(true);
 assert.equal(save.stock.sugar, 1, '过关后应扣除带入的 4 枚补给弹，库存多出来的保留');
 assert.equal(d.UI.used, 4);
-assert.ok(save.stars[1] > 0, '过关应记录星星');
+assert.ok(save.stars[9] > 0, '过关应记录星星');
 console.log('补给弹：带入 → 失败不扣 → 过关扣除：ok');
 
 // 4) 钱包云同步：walletAt 新的一份覆盖旧的，旧云存档不能把已花掉的金币带回来
@@ -111,10 +111,10 @@ for (const mode of ['menu', 'shop', 'about', 'result']) {
 // 7) 选关页有手绘背景时的分支也要有军械库入口，并且开始关卡走 startLevel
 g.setMenuBg({ width: 941, height: 1672 });
 d.UI.mode = 'menu'; g.draw();
-g.down(480, 73); g.up();
+g.down(480, 30); g.up();
 assert.equal(d.UI.mode, 'shop', '手绘选关页的军械库按钮应可用');
 g.draw(); g.down(100, 850); g.up();
 assert.equal(d.UI.mode, 'menu');
-g.draw(); g.down(240, 240); g.up();
+g.draw(); const hit = d.TREE.vis.find(([n]) => n === 2); assert.ok(hit, '赤霞藤梯上应能看到第 2 关'); g.down(hit[1], hit[2]); g.up();
 assert.equal(d.UI.mode, 'play', '手绘选关页点第 2 关应能进入游戏');
 console.log('ok');

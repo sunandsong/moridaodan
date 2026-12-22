@@ -21,7 +21,7 @@ const H = 960;
 const MOBILE_SCALE = 1;
 const SCALE = sys.isMobile ? MOBILE_SCALE : 2;
 /** 版本号：显示在首页公司名后面。每次上传微信前改成这次的版本号 */
-const VERSION = '1.0.63';
+const VERSION = '1.0.64';
 /** 左上角显示帧率和每帧耗时（查卡顿用），正式发布前改成 false */
 const SHOW_FPS = false;
 /** 汁液图层用显卡画（RenderTexture 印章）。手机上如果汁液显示不对，改成 false 退回 2D 画布 + 上传的老办法 */
@@ -215,6 +215,14 @@ export class Game extends Component {
                 if (err) { console.warn('[zwll] 选关页素材加载失败', info.path, err); return; }
                 if (key === 'bg') this.game.setMenuBg(img.data);
                 else this.game.setMenuArt(key, img.data);
+            });
+        }
+        // 赤霞藤梯切图：assets/resources/tree-menu/ 下的天空、树干、叶子、节点、Boss 花苞等
+        for (const info of resources.getDirWithPath('tree-menu', ImageAsset)) {
+            const key = info.path.split('/').pop()!;
+            resources.load(info.path, ImageAsset, (err, img) => {
+                if (err) { console.warn('[zwll] 藤梯素材加载失败', info.path, err); return; }
+                this.game.setTreeArt(key, img.data);
             });
         }
 
@@ -577,14 +585,19 @@ export class Game extends Component {
         director.root!.device.copyTexImagesToTexture([c], this.splTex!.getGFXTexture()!, [reg]);
     }
 
-    private dropFrame(c: any) {
+    /** 释放一张临时画布的贴图：先把所有池子里还挂着它的精灵摘掉，再销毁，免得渲染时拿到已销毁的贴图 */
+    private releaseFrame(c: any) {
         const sf = this.frames.get(c);
         if (!sf) return;
-        // 先把还挂着这张图的圆点精灵摘掉，免得渲染时拿到已销毁的贴图
-        for (const k in this.dotPools) for (const sp of this.dotPools[k]) if (sp.spriteFrame === sf) sp.spriteFrame = null;
+        const detach = (list: Sprite[]) => { for (const sp of list) if (sp && sp.spriteFrame === sf) sp.spriteFrame = null; };
+        for (const k in this.dotPools) detach(this.dotPools[k]);
+        detach(this.pool); detach(this.juicePool); detach(this.pools.top); detach(this.pools.scr); detach(this.pools.ui);
         sf.texture?.destroy();
         sf.destroy();
         this.frames.delete(c);
+    }
+    private dropFrame(c: any) {
+        this.releaseFrame(c);
     }
 
     /** 把这一帧 GameCore 记下的方块、植物摆成原生精灵 */
@@ -594,7 +607,7 @@ export class Game extends Component {
             // 先把用过旧贴图的精灵节点整个销毁重建：复用它们会一直显示成黑色剪影（渲染数据还绑着被销毁的贴图）
             for (const sp of this.pool) sp.node.destroy();
             this.pool.length = 0;
-            for (const [c, sf] of this.frames) if (!c.__keep) { sf.texture?.destroy(); sf.destroy(); this.frames.delete(c); }
+            for (const c of [...this.frames.keys()]) if (!c.__keep) this.releaseFrame(c);
             // 开局预热好的缓存图一次传给显卡，免得每样东西第一次出现时卡一下
             for (const c of this.game.warmed()) this.frameOf(c);
         }
@@ -687,7 +700,11 @@ export class Game extends Component {
             if (m._a !== an) { m._a = an; n.angle = an; }
             if (m._c !== d.c || m._o !== d.o) { m._c = d.c; m._o = d.o; sp.color = this.color(d.c, d.o); }
         }
-        for (; i < pool.length; i++) if (pool[i].node.active) pool[i].node.active = false;
+        for (; i < pool.length; i++) {
+            const sp = pool[i];
+            if (sp.node.active) sp.node.active = false;
+            if (sp.spriteFrame && sp.spriteFrame.isValid === false) sp.spriteFrame = null;
+        }
     }
 
     /** 把记录器的路径用 Graphics 画出来（坐标已经是屏幕坐标，含放大和震动） */
@@ -753,7 +770,10 @@ export class Game extends Component {
     }
 
     private frameOf(c: any): SpriteFrame {
+        // 兜底：画布为空或尺寸为 0 时换成 64x64 的白点画布，避免引擎拿着无效贴图算 UV 报错
+        if (!c || !(c.width > 0) || !(c.height > 0)) c = this.game.dot;
         let sf = this.frames.get(c);
+        if (sf && sf.isValid === false) { this.frames.delete(c); sf = undefined as any; }
         if (!sf) {
             const t = new Texture2D();
             t.image = new ImageAsset(c);

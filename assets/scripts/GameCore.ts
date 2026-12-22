@@ -88,13 +88,16 @@ const TG={pot:{hp:16,r:28,c:'#7a52d6',d:'#35e0d0'},cooker:{hp:42,r:35,c:'#241a3e
   // 不是圆的：sh 是碰撞形状（rect 用 w/h，tri 是正三角），r 只用来算特效大小，hh 是中心到底边的距离；j 是爆出来的汁液颜色（不写就用 c）
   // 这四种的画法是按 1/SK 的尺寸写的，画的时候整体放大 SK 倍
   cactus:{hp:26,r:41,hh:40.5,w:36,h:81,sh:'rect',c:'#d04a9a',d:'#6a1f5a'},shroom:{hp:20,r:32,hh:28,w:64,h:56,sh:'rect',c:'#b06ae0',d:'#5a2a8a'},
-  pod:{hp:22,r:43,hh:17,w:87,h:34,sh:'rect',c:'#35c0e0',d:'#1f6a8a'},thorn:{hp:18,r:31,hh:15.5,sh:'tri',c:'#5af0e6',d:'#2a8a9a',j:'#ff7ad8'}},SK=1.4;
+  pod:{hp:22,r:43,hh:17,w:87,h:34,sh:'rect',c:'#35c0e0',d:'#1f6a8a'},thorn:{hp:18,r:31,hh:15.5,sh:'tri',c:'#5af0e6',d:'#2a8a9a',j:'#ff7ad8'},
+  // 支援植物：ward 给附近植物套盾（盾会慢慢回），heal 定时给附近植物回血；都是悬空的，先打掉它们不然越打越硬
+  ward:{hp:32,r:26,c:'#2a8ad6',d:'#bfefff'},heal:{hp:28,r:25,c:'#2fbf6a',d:'#e0ffe8'}},SK=1.4;
 const AM={sugar:{r:11,den:.004,name:'火箭弹',tip:'火箭弹：命中就爆炸'},chili:{r:10,den:.004,name:'集束导弹',tip:'集束导弹：飞行中再点一下屏幕，分裂成三枚'},melon:{r:15,den:.005,name:'巡航导弹',tip:'巡航导弹：命中后大范围爆炸，也可以点屏幕提前引爆'},guided:{r:10,den:.004,name:'制导导弹',tip:'制导导弹：飞行中点屏幕上任意位置，导弹会转向直飞过去'},
   fire:{r:10,den:.004,name:'燃烧弹',tip:'燃烧弹：点着木头和植物，火会一路蔓延'},frost:{r:10,den:.004,name:'冰冻弹',tip:'冰冻弹：冻住的东西一碰就碎，重甲也一样'},drill:{r:10,den:.005,name:'钻地弹',tip:'钻地弹：钻穿第一块挡路的方块，再爆炸'}};
 
 function kit(){const out=[];
   const B=(m,x,bot,w,h)=>out.push({k:'b',m,x,y:bot-h/2,w,h});
-  const T=(t,x,bot)=>out.push({k:'t',t,x,y:bot-(TG[t].hh||TG[t].r)});
+  const T=(t,x,bot,st)=>out.push({k:'t',t,x,y:bot-(TG[t].hh||TG[t].r),st});
+  const Sp=(t,x,y)=>out.push({k:'t',t,x,y,st:1});   // 悬空的支援植物（护盾/治疗）
   const S=(x,top,w)=>out.push({k:'s',x,y:top+7,w,h:14});
   const house=(x,bot,m,t,w=64)=>{w=Math.round(w*1.4);B(m,x-w/2,bot,16,90);B(m,x+w/2,bot,16,90);B(m,x,bot-90,w+30,12);if(t)T(t,x,bot);return bot-102};
   const root=(x,bot)=>out.push({k:'r',x,y:bot-TG.root.r});          // 寄生藤的根
@@ -109,51 +112,90 @@ function kit(){const out=[];
   const wd=t=>t==='tnt'||t==='oil'?26:TG[t].sh==='tri'?TG[t].r*1.74:TG[t].w||TG[t].r*2;
   const row=(ts,x,bot)=>{let cx=x-ts.reduce((a,t)=>a+wd(t)+2,-2)/2;for(const t of ts){const w=wd(t);t==='tnt'?B(t,cx+w/2,bot,26,26):t==='oil'?B(t,cx+w/2,bot,24,32):T(t,cx+w/2,bot);cx+=w+2}};
   const boss=(tier=1)=>out.push({k:'boss',tier});
-  return {out,B,T,S,house,root,Wt,Wl,P,Gt,pile,row,C,boss}}
+  return {out,B,T,S,Sp,house,root,Wt,Wl,P,Gt,pile,row,C,boss}}
 // 前 10 关是"无脑爽"：大个头挤成一堆，旁边摆着炸药，打中炸药就连锁全灭；pop=植物死了会爆浆炸伤旁边的
-const EZ={pop:1,ammo:['sugar','sugar','sugar']};
+const EZ={pop:1,ammo:['sugar']};
 const LV=[
  // 第一关是机枪关：swarm=虫群总数。按住屏幕连发，虫群清完后 Boss 登场（见 gunTick）
  // gun=这一关的专属难度（没写的用 GUNDEF）：cd0/cd1 出怪间隔（起步→末尾），n0/n1 每波几只（n1 不含），
  // fly0+fly1 飞虫基础速度，spdUp 每波提速（第 n 波速度×(1+n*spdUp)），pot/thorn 装甲虫和尖刺虫占的比例，
  // wk 是 Boss 血量/走速/吐虫频率，wk.wv 是 Boss 吐的虫按第几波的速度算
  {name:'虫群来袭',swarm:170,gun:{cd0:47,cd1:17,n0:5,n1:9,fly0:1.7,fly1:1.05,spdUp:.025,pot:.5,thorn:.72,wk:{hp:3700,v:.11,rv:.19,iv:1.2,spawn:100,rspawn:60,add:4,radd:5,cap:16,wv:2,sacT:110}},pop:1,ammo:[],f:k=>{}},
- {name:'一窝端',...EZ,f:k=>{const t=k.pile(410,G,6,3);k.B('tnt',410,t,26,26);k.S(340,690,170);k.row(['pot','tnt','pot'],340,690)}},
- {name:'叠罗汉',...EZ,f:k=>{k.S(380,720,250);const t=k.house(380,720,'bis','cooker',70);k.row(['bud','tnt','bud'],380,t);k.T('pot',288,720);k.T('pot',472,720)}},
- {name:'火烧图腾',...EZ,f:k=>{k.S(380,690,250);k.T('cactus',347,690);k.T('cactus',413,690);k.B('oil',380,690,24,32);k.T('pod',380,609);k.T('thorn',380,575);k.T('shroom',296,690);k.T('shroom',464,690)}},
- {name:'三连炮',...EZ,f:k=>{for(const [x,y] of [[440,740],[360,640],[280,540]]){k.S(x,y,150);k.row(['pot','tnt','pot'],x,y)}}},
- {name:'堆成山',...EZ,f:k=>{const t=k.pile(392,G,7,4);k.B('tnt',392,t,26,26);k.S(392,640,150);k.row(['pot','tnt','pot'],392,640)}},
- {name:'独木桥',...EZ,f:k=>{k.S(375,720,310);const t=k.house(300,720,'bis','pot');k.house(450,720,'bis','pot');k.B('tnt',375,720,26,26);k.B('tnt',375,694,26,26);k.T('pod',375,t);k.row(['bud','tnt','bud'],375,t-34)}},
- {name:'连环爆',...EZ,f:k=>{k.S(385,710,300);const t=k.house(300,710,'bis','cactus');k.house(470,710,'ice','shroom');k.B('tnt',385,710,26,26);k.B('tnt',300,t,26,26);k.T('bud',470,t);k.S(385,545,120);k.row(['bud','oil','bud'],385,545)}},
- {name:'满堂彩',...EZ,f:k=>{const t=k.pile(405,G,7,4);k.B('tnt',405,t,26,26);k.S(300,700,210);k.C(208,700);k.C(392,700);k.B('tnt',392,636,26,26);const q=k.pile(300,700,4,3);k.B('tnt',300,q,26,26);k.S(340,530,160);k.row(['pot','oil','pot'],340,530)}},
+ {name:'一窝端',time:30,...EZ,f:k=>{const t=k.pile(410,G,6,3);k.B('tnt',410,t,26,26);k.S(340,690,170);k.row(['pot','tnt','pot'],340,690)}},
+ {name:'叠罗汉',time:30,elite:4,...EZ,f:k=>{k.S(380,720,250);const t=k.house(380,720,'bis','cooker',70);k.row(['bud','tnt','bud'],380,t);k.T('pot',288,720);k.T('pot',472,720)}},
+ {name:'火烧图腾',time:28,elite:4,...EZ,f:k=>{k.S(380,690,250);k.T('cactus',347,690);k.T('cactus',413,690);k.B('oil',380,690,24,32);k.T('pod',380,609);k.T('thorn',380,575);k.T('shroom',296,690);k.T('shroom',464,690)}},
+ {name:'三连炮',time:28,elite:3,...EZ,f:k=>{for(const [x,y] of [[440,740],[360,640],[280,540]]){k.S(x,y,150);k.row(['pot','tnt','pot'],x,y)}}},
+ {name:'堆成山',time:28,elite:3,waves:2,...EZ,f:k=>{const t=k.pile(392,G,7,4);k.B('tnt',392,t,26,26);k.S(392,640,150);k.row(['pot','tnt','pot'],392,640)}},
+ {name:'独木桥',time:28,elite:3,waves:2,...EZ,f:k=>{k.S(375,720,310);const t=k.house(300,720,'bis','pot');k.house(450,720,'bis','pot');k.B('tnt',375,720,26,26);k.B('tnt',375,694,26,26);k.T('pod',375,t);k.row(['bud','tnt','bud'],375,t-34);k.Sp('heal',375,590)}},
+ {name:'连环爆',time:26,elite:3,waves:2,...EZ,f:k=>{k.S(385,710,300);const t=k.house(300,710,'bis','cactus');k.house(470,710,'ice','shroom');k.B('tnt',385,710,26,26);k.B('tnt',300,t,26,26);k.T('bud',470,t);k.S(385,545,120);k.row(['bud','oil','bud'],385,545);k.Sp('ward',385,560)}},
+ {name:'满堂彩',time:26,elite:3,waves:2,...EZ,f:k=>{const t=k.pile(405,G,7,4);k.B('tnt',405,t,26,26);k.S(300,700,210);k.C(208,700);k.C(392,700);k.B('tnt',392,636,26,26);const q=k.pile(300,700,4,3);k.B('tnt',300,q,26,26);k.S(340,530,160);k.row(['pot','oil','pot'],340,530);k.Sp('heal',300,610);k.Sp('ward',405,610)}},
  {name:'虚空之母',boss:1,pop:1,ammo:['sugar','chili','sugar','guided','melon','sugar','drill','guided'],f:k=>{k.boss(1);k.pile(300,G,3,2)}},
- {name:'大扫除',...EZ,f:k=>{const t=k.pile(392,G,7,4);k.B('tnt',392,t,26,26);k.S(260,640,170);const a=k.house(260,640,'bis','cooker',70);k.B('tnt',330,640,26,26);k.row(['bud','tnt','bud'],260,a);k.S(390,520,150);k.row(['cactus','tnt','cactus'],390,520)}},
- {name:'新兵训练',ammo:['sugar','sugar','sugar'],f:k=>{k.S(380,640,130);k.house(380,640,'bis','pot')}},
- {name:'双子哨所',ammo:['sugar','sugar','sugar','sugar'],f:k=>{k.S(400,690,120);k.house(400,690,'bis','pot');k.S(210,470,120);k.house(210,470,'ice','cactus')}},
- {name:'二层岗楼',ammo:['sugar','sugar','sugar'],f:k=>{k.S(360,570,140);const t=k.house(360,570,'bis','pot');k.house(360,t,'ice','thorn')}},
- {name:'悬空掩体',ammo:['sugar','chili','sugar','sugar'],f:k=>{k.S(330,705,170);k.S(385,600,150);k.house(375,600,'bis','pot');k.B('tnt',444,600,26,26);k.S(170,420,110);k.house(170,420,'ice','pot')}},
- {name:'前沿三哨',ammo:['guided','guided','chili','guided','sugar'],f:k=>{k.S(420,700,120);k.house(420,700,'ice','pot');k.S(250,520,120);k.house(250,520,'ice','cactus');k.S(420,340,120);k.house(420,340,'ice','thorn')}},
- {name:'钢筋碉堡',ammo:['guided','melon','sugar','sugar'],f:k=>{k.S(370,560,170);const t=k.house(360,560,'cho','cooker',70);k.T('pot',360,t);k.B('tnt',436,560,26,26)}},
- {name:'瞭望高塔',ammo:['sugar','guided','melon','sugar'],f:k=>{k.S(380,720,170);let t=k.house(370,720,'bis','cooker',70);t=k.house(370,t,'bis','shroom',70);k.house(370,t,'ice','thorn',70);k.B('tnt',446,720,26,26)}},
- {name:'总攻',ammo:['guided','chili','melon','sugar','sugar'],f:k=>{k.S(425,730,150);k.house(425,730,'cho','shroom',70);k.S(275,540,170);const t=k.house(265,540,'bis','cooker',70);k.house(265,t,'bis','pot',70);k.B('tnt',342,540,26,26);k.S(420,330,130);k.house(420,330,'ice','pot')}},
+ {name:'大扫除',time:26,elite:3,waves:2,...EZ,f:k=>{const t=k.pile(392,G,7,4);k.B('tnt',392,t,26,26);k.S(260,640,170);const a=k.house(260,640,'bis','cooker',70);k.B('tnt',330,640,26,26);k.row(['bud','tnt','bud'],260,a);k.S(390,520,150);k.row(['cactus','tnt','cactus'],390,520);k.Sp('ward',330,565)}},
+ {name:'新兵训练',time:24,elite:3,waves:2,ammo:['sugar'],f:k=>{k.S(380,640,130);k.house(380,640,'bis','pot');k.Sp('heal',290,595)}},
+ {name:'双子哨所',time:26,elite:3,waves:2,ammo:['sugar'],f:k=>{k.S(400,690,120);k.house(400,690,'bis','pot');k.S(210,470,120);k.house(210,470,'ice','cactus');k.Sp('ward',305,560)}},
+ {name:'二层岗楼',time:26,elite:3,waves:2,ammo:['sugar'],f:k=>{k.S(360,570,140);const t=k.house(360,570,'bis','pot');k.house(360,t,'ice','thorn');k.Sp('heal',270,520)}},
+ {name:'悬空掩体',time:26,elite:3,waves:2,ammo:['sugar'],f:k=>{k.S(330,705,170);k.S(385,600,150);k.house(375,600,'bis','pot');k.B('tnt',444,600,26,26);k.S(170,420,110);k.house(170,420,'ice','pot');k.Sp('ward',270,520)}},
+ {name:'前沿三哨',time:26,elite:3,waves:2,ammo:['sugar'],f:k=>{k.S(420,700,120);k.house(420,700,'ice','pot');k.S(250,520,120);k.house(250,520,'ice','cactus');k.S(420,340,120);k.house(420,340,'ice','thorn');k.Sp('heal',335,520)}},
+ {name:'钢筋碉堡',time:25,elite:3,waves:2,ammo:['sugar'],f:k=>{k.S(370,560,170);const t=k.house(360,560,'cho','cooker',70);k.T('pot',360,t);k.B('tnt',436,560,26,26);k.Sp('ward',290,560)}},
+ {name:'瞭望高塔',time:25,elite:3,waves:2,ammo:['sugar'],f:k=>{k.S(380,720,170);let t=k.house(370,720,'bis','cooker',70);t=k.house(370,t,'bis','shroom',70);k.house(370,t,'ice','thorn',70);k.B('tnt',446,720,26,26);k.Sp('heal',290,620);k.Sp('ward',460,620)}},
+ {name:'总攻',time:25,elite:3,waves:2,ammo:['sugar'],f:k=>{k.S(425,730,150);k.house(425,730,'cho','shroom',70);k.S(275,540,170);const t=k.house(265,540,'bis','cooker',70);k.house(265,t,'bis','pot',70);k.B('tnt',342,540,26,26);k.S(420,330,130);k.house(420,330,'ice','pot');k.Sp('heal',330,600);k.Sp('ward',300,420)}},
  {name:'猩红之母',boss:2,pop:1,ammo:['sugar','frost','sugar','guided','melon','fire','drill','chili','sugar'],f:k=>{k.boss(2);k.pile(300,G,3,2)}},
- {name:'野火',ammo:['fire','sugar','sugar'],f:k=>{k.S(380,640,150);k.house(380,640,'bis','vine');k.S(210,450,110);k.house(210,450,'ice','cactus')}},
- {name:'大嘴花',ammo:['sugar','chili','guided','sugar'],f:k=>{k.S(390,600,130);k.T('maw',390,600);k.S(230,420,120);k.house(230,420,'ice','pot')}},
- {name:'孢子雨',ammo:['sugar','sugar','sugar','melon','sugar'],f:k=>{k.S(385,650,210);k.T('spore',385,650);k.S(215,440,120);k.T('cactus',182,440);k.T('cactus',248,440);k.T('pod',215,359);k.T('thorn',215,325)}},
- {name:'寄生藤',ammo:['sugar','sugar','fire','sugar'],f:k=>{k.S(410,670,150);k.house(410,670,'bis','cooker',70);k.S(300,480,130);k.house(300,480,'bis','pot');k.S(170,560,80);k.root(170,560)}},
- {name:'钻地',ammo:['drill','drill','sugar'],f:k=>{k.S(390,640,170);k.house(390,640,'arm','cooker',70);k.S(230,430,140);k.house(230,430,'arm','pot',70)}},
- {name:'速冻',ammo:['frost','sugar','frost','sugar'],f:k=>{k.S(400,680,140);k.house(400,680,'arm','cooker',70);k.S(240,470,140);k.house(240,470,'arm','pot',70)}},
- {name:'千斤坠',ammo:['sugar','sugar','guided'],f:k=>{k.Wl(400,300,130,14);k.Wt(400,307,70);k.S(400,640,150);k.B('arm',360,640,14,64);k.B('arm',440,640,14,64);k.T('vine',400,640);k.S(215,500,150);k.house(200,500,'bis','cooker',70);k.B('oil',273,500,24,32)}},
- {name:'机关城',ammo:['sugar','guided','sugar','sugar'],f:k=>{k.S(420,700,150);k.Wl(420,622,150,14);k.Wl(488,665,14,70);k.T('pot',430,700);k.Gt(336,664,14,72,74,260);k.S(232,430,120);k.T('pot',232,430);k.Wl(172,388,14,84);k.Wl(226,349,122,14);k.P(352,385,90,1.45)}},
- {name:'决战前夜',ammo:['frost','sugar','fire','drill','guided','sugar'],f:k=>{k.S(400,700,170);k.house(400,700,'arm','vine',70);k.S(230,480,170);k.house(230,480,'bis','cooker',70);k.B('oil',300,480,24,32);k.S(420,400,120);k.T('maw',420,400)}},
+ {name:'野火',time:24,elite:3,waves:2,ammo:['sugar'],f:k=>{k.S(380,640,150);k.house(380,640,'bis','vine');k.S(210,450,110);k.house(210,450,'ice','cactus');k.Sp('heal',295,560)}},
+ {name:'大嘴花',time:24,elite:3,waves:2,ammo:['sugar'],f:k=>{k.S(390,600,130);k.T('maw',390,600);k.S(230,420,120);k.house(230,420,'ice','pot');k.Sp('ward',300,520)}},
+ {name:'孢子雨',time:24,elite:3,waves:2,ammo:['sugar'],f:k=>{k.S(385,650,210);k.T('spore',385,650);k.S(215,440,120);k.T('cactus',182,440);k.T('cactus',248,440);k.T('pod',215,359);k.T('thorn',215,325);k.Sp('heal',300,540);k.Sp('ward',300,420)}},
+ {name:'寄生藤',time:24,elite:3,waves:2,ammo:['sugar'],f:k=>{k.S(410,670,150);k.house(410,670,'bis','cooker',70);k.S(300,480,130);k.house(300,480,'bis','pot');k.S(170,560,80);k.root(170,560);k.Sp('heal',350,560)}},
+ {name:'钻地',time:24,elite:3,waves:2,ammo:['sugar'],f:k=>{k.S(390,640,170);k.house(390,640,'arm','cooker',70);k.S(230,430,140);k.house(230,430,'arm','pot',70);k.Sp('ward',310,520)}},
+ {name:'速冻',time:24,elite:3,waves:2,ammo:['sugar'],f:k=>{k.S(400,680,140);k.house(400,680,'arm','cooker',70);k.S(240,470,140);k.house(240,470,'arm','pot',70);k.Sp('heal',320,560);k.Sp('ward',320,400)}},
+ {name:'千斤坠',time:22,elite:2,waves:3,ammo:['sugar'],f:k=>{k.Wl(400,300,130,14);k.Wt(400,307,70);k.S(400,640,150);k.B('arm',360,640,14,64);k.B('arm',440,640,14,64);k.T('vine',400,640);k.S(215,500,150);k.house(200,500,'bis','cooker',70);k.B('oil',273,500,24,32);k.Sp('heal',300,450);k.Sp('ward',310,600)}},
+ {name:'机关城',time:22,elite:2,waves:2,ammo:['sugar'],f:k=>{k.S(420,700,150);k.Wl(420,622,150,14);k.Wl(488,665,14,70);k.T('pot',430,700);k.Gt(336,664,14,72,74,260);k.S(232,430,120);k.T('pot',232,430);k.Wl(172,388,14,84);k.Wl(226,349,122,14);k.P(352,385,90,1.45);k.Sp('heal',320,540);k.Sp('ward',380,700)}},
+ {name:'决战前夜',time:22,elite:2,waves:3,ammo:['sugar'],f:k=>{k.S(400,700,170);k.house(400,700,'arm','vine',70);k.S(230,480,170);k.house(230,480,'bis','cooker',70);k.B('oil',300,480,24,32);k.S(420,400,120);k.T('maw',420,400);k.Sp('heal',320,560);k.Sp('ward',320,420)}},
  {name:'深渊之母',boss:3,pop:1,ammo:['melon','frost','sugar','guided','melon','fire','drill','chili','sugar','guided'],f:k=>{k.boss(3);k.pile(300,G,3,2)}},
 ];
+
+// ---------- 无限关卡：前 30 关手工设计，第 31 关起按关卡号稳定生成（同一关每次进来布局一样） ----------
+const INF_NAMES=['藤蔓回廊','钢铁花房','孢子裂谷','熔岩苗圃','暗影温室','荆棘堡垒','腐蚀洼地','疯狂果园','虫巢前线','钢铁森林'];
+function lvRng(seed){let s=(Math.imul(seed,9301)+49297)>>>0;return()=>{s=(Math.imul(s,1103515245)+12345)>>>0;return s/4294967296}}
+function genLevel(i){
+  const d=i-30;
+  if(i%10===9){
+    const tier=(Math.floor(i/10)%3)+1,pool=['sugar','chili','guided','melon','frost','fire','drill','guided','sugar'];
+    const n=Math.min(14,9+Math.floor(d/15)),ammo=[];for(let j=0;j<n;j++)ammo.push(pool[(j+Math.floor(i/10))%pool.length]);
+    return {name:'无尽之母 · '+tier,boss:1,pop:1,ammo,f:kk=>{
+      if(d>=6)kk.Sp('heal',180,430);if(d>=18)kk.Sp('ward',470,520);
+      kk.boss(tier);kk.pile(300,G,3+Math.min(2,Math.floor(d/25)),2,'bud');
+      if(d>=5){kk.S(430,640,120);kk.row(['bud','tnt','bud'],430,640)}
+    }};
+  }
+  const mats=['bis','ice','cho','arm'],mi=Math.min(3,Math.floor(d/9));
+  const mat=()=>mats[Math.max(0,Math.min(3,mi+(R()<.35?1:0)))];
+  const R=lvRng(i*977+31);
+  const pool=d<10?['bud','pot','thorn','cactus','shroom','pod']:['bud','pot','thorn','cactus','shroom','pod','cooker','vine'];
+  const pick=()=>pool[Math.floor(R()*pool.length)];
+  const floors=1+Math.min(3,Math.floor(d/12)),waves=2+(d>=15?1:0),time=Math.max(18,24-Math.floor(d/10)),elite=Math.max(2,3-Math.floor(d/20));
+  const hasHeal=d>=4,hasWard=d>=10;
+  return {name:INF_NAMES[i%INF_NAMES.length],time,elite,waves,pop:1,ammo:['sugar'],f:kk=>{
+    const r=lvRng(i*977+31);
+    // 主塔：一层层堆起来的岗楼；底下左右各一堆植物 + 炸药，方便一发连锁上去
+    const tx=Math.round(360+(r()-.5)*50),base=690+r()*40;
+    kk.S(tx,base,170);
+    let bot=base;
+    for(let f=0;f<floors;f++){bot=kk.house(tx,bot,f===0?mat():'bis',pick(),70)}
+    const px=Math.max(120,tx-175),t=kk.pile(px,G,3,2,pick());
+    kk.B(r()<.5?'tnt':'oil',px,t,26,26);
+    kk.S(tx+95,base-70,120);kk.row([pick(),r()<.6?'tnt':'oil',pick()],tx+95,base-70);
+    if(r()<.65){kk.S(tx+110,base-210,110);kk.T(pick(),tx+110,base-210)}
+    if(hasHeal)kk.Sp('heal',tx-95,base-190);
+    if(hasWard)kk.Sp('ward',tx+165,base-300);
+    if(d>=25){kk.S(155,430,120);kk.T(pick(),155,430);kk.T(pick(),155,393)}
+  }};
+}
+function levelAt(i){while(LV.length<=i)LV.push(genLevel(LV.length));return LV[i]}
 
 let save={stars:[]};try{save=JSON.parse(host.storage.get('up_v1'))||save}catch(e){}
 const put=()=>{try{host.storage.set('up_v1',JSON.stringify(save))}catch(e){}};
 // 金币：打怪掉落；军械库花金币买导弹（库存最多 4 枚，普通关自动带入，过关才扣除）。
 // 金币/库存是「会花掉」的数值，云端合并不能照搬星星的取大，改用 walletAt 取最新那份（见 mergeSave）。
-const COIN={bud:4,pot:8,thorn:10,cactus:12,shroom:12,pod:14,maw:20,vine:20,spore:20,cooker:32,core:80,root:12};
+const COIN={bud:4,pot:8,thorn:10,cactus:12,shroom:12,pod:14,maw:20,vine:20,spore:20,cooker:32,core:80,root:12,ward:30,heal:30};
 const SHOP=[['sugar',40],['chili',90],['fire',100],['guided',120],['frost',120],['drill',130],['melon',150]];
 const SHOP_MAX=4;
 if(!Array.isArray(save.stars))save.stars=[];
@@ -172,15 +214,15 @@ const track=(e,d)=>{try{if(host.track)host.track(e,d)}catch{/* 埋点坏了不�
 
 function add(b,g){b.g=g;if(g.kind==='shot')b.collisionFilter.group=-1;Composite.add(engine.world,b);return b}
 // 密度减半：植物放大 1.4 倍后面积翻倍，不减的话互相一挤一压就自己把自己压死了
-function spawnT(t,x,y){const d=TG[t],o={density:.0005,friction:d.sh?.8:.6,restitution:.1};
-  const b=d.sh==='tri'?Bodies.polygon(x,y,3,d.r,{...o,angle:-2.618}):d.sh?Bodies.rectangle(x,y,d.w,d.h,o):Bodies.circle(x,y,d.r,o);return add(b,{kind:'target',t,hp:d.hp,max:d.hp,r:d.r})}
-function load(i,carry=[]){build(LV[i].f,LV[i].ammo.concat(carry),i);S.pop=LV[i].pop;S.supply=carry.slice();const n=LV[i].swarm;
-  if(n){const g=LV[i].gun||{},wk=g.wk;S.gun={tot:n,left:n,cd:50,hold:null,bul:[],hp:GUN.hp,kt:0,fc:0,bt:0,wv:0,mt:null,me:null,
+function spawnT(t,x,y,st){const d=TG[t],o={density:.0005,friction:d.sh?.8:.6,restitution:.1};
+  const b=st?Bodies.circle(x,y,d.r,{isStatic:true}):d.sh==='tri'?Bodies.polygon(x,y,3,d.r,{...o,angle:-2.618}):d.sh?Bodies.rectangle(x,y,d.w,d.h,o):Bodies.circle(x,y,d.r,o);return add(b,{kind:'target',t,hp:d.hp,max:d.hp,r:d.r})}
+function load(i,carry=[]){const lv=levelAt(i);build(lv.f,lv.ammo.concat(carry),i);S.pop=lv.pop;S.supply=carry.slice();const n=lv.swarm;
+  if(n){const g=lv.gun||{},wk=g.wk;S.gun={tot:n,left:n,cd:50,hold:null,bul:[],hp:GUN.hp,kt:0,fc:0,bt:0,wv:0,mt:null,me:null,lv:0,
     d:Object.assign({},GUNDEF,g,{wk:Object.assign({},GUNDEF.wk,wk)})}}}
 // 进入普通关卡时，把库存里的导弹全部装进弹药栏（只记在 S.supply，过关才真正从库存里扣）
-function takeSupply(i){if(LV[i].swarm)return[];const out=[];for(const t of Object.keys(save.stock)){for(let n=save.stock[t]|0;n>0&&out.length<SHOP_MAX;n--)out.push(t);if(out.length>=SHOP_MAX)break}return out}
+function takeSupply(i){if(!levelAt(i).boss)return[];const out=[];for(const t of Object.keys(save.stock)){for(let n=save.stock[t]|0;n>0&&out.length<SHOP_MAX;n--)out.push(t);if(out.length>=SHOP_MAX)break}return out}
 function startLevel(i){const carry=takeSupply(i);load(i,carry);track('enter',{lv:i+1});if(carry.length)say('补给弹 +'+carry.length+' 已装入弹药栏',W/2,300,26,'#ffe14a',1.5)}
-function build(f,ammo,i=-1){
+function build(f,ammo,i=-1,prev=null){
   engine=Engine.create();engine.positionIterations=10;engine.velocityIterations=8;
   Events.on(engine,'collisionStart',onCol);
   add(Bodies.rectangle(W/2,G+60,4000,120,{isStatic:true,friction:1}),{kind:'ground'});
@@ -189,7 +231,7 @@ function build(f,ammo,i=-1){
   const blk=(m,x,y,w,h)=>add(Bodies.rectangle(x,y,w,h,{density:MAT[m].den,friction:.8,restitution:.02}),{kind:'block',m,hp:MAT[m].hp,max:MAT[m].hp,w,h,seed:seed++});
   for(const o of k.out){
     if(o.k==='b')blk(o.m,o.x,o.y,o.w,o.h);
-    else if(o.k==='t')spawnT(o.t,o.x,o.y);
+    else if(o.k==='t')spawnT(o.t,o.x,o.y,o.st);
     else if(o.k==='r'){const d=TG.root;roots.push(add(Bodies.circle(o.x,o.y,d.r,{density:.002,friction:.9,restitution:0}),{kind:'root',t:'root',hp:d.hp,max:d.hp,r:d.r}))}
     else if(o.k==='w'){const b=blk('wt',o.x,o.ay+o.len+20,40,40),c=Constraint.create({pointA:{x:o.x,y:o.ay},bodyB:b,pointB:{x:0,y:-20},stiffness:.9,length:o.len});Composite.add(engine.world,c);ropes.push({c,b})}
     else if(o.k==='boss')hasBoss=o.tier;
@@ -201,8 +243,12 @@ function build(f,ammo,i=-1){
   }
   // 寄生藤：根附近的方块被藤蔓缠住，变硬、挡冲击波、点不着，直到根被消灭
   for(const r of roots)for(const b of Composite.allBodies(engine.world))if(b.g.kind==='block'&&Math.hypot(b.position.x-r.position.x,b.position.y-r.position.y)<270)b.g.vine=r;
-  S={lv:i,boss:null,ammo:ammo.slice(),sel:0,nd:0,fly:[],lens:[],drips:[],pops:[],tot:0,stop:0,comboT:0,state:'aim',settle:50,cur:null,ft:0,hitT:-1,fx:[],trail:[],last:[],drag:null,winT:0,wt:0,calm:0,over:false,t:0,
-    ropes,stains:[],score:0,kills:0,slow:0,zoom:null,zk:0,flash:0,coinGain:0,supply:[]};
+  const lv=i>=0?levelAt(i):null;
+  // 精英词缀：关卡配置 elite=n 时，每第 n 株普通植物血量翻倍、带金色光环
+  if(lv&&lv.elite){let k=0;for(const b of Composite.allBodies(engine.world))if(b.g.kind==='target'&&b.g.t!=='ward'&&b.g.t!=='heal'){if(k++%lv.elite===lv.elite-1){b.g.elite=1;b.g.max*=2;b.g.hp=b.g.max}}}
+  S={lv:i,boss:null,ammo:ammo.slice(),sel:0,nd:0,fly:[],lens:[],drips:[],pops:[],tot:prev?prev.tot:0,stop:0,comboT:0,state:'aim',settle:50,cur:null,ft:0,hitT:-1,fx:[],trail:[],last:[],drag:null,winT:0,wt:0,calm:0,over:false,t:0,
+    ropes,stains:[],score:prev?prev.score:0,kills:prev?prev.kills:0,slow:0,zoom:null,zk:0,flash:0,coinGain:prev?prev.coinGain:0,supply:prev?prev.supply:[],
+    wave:prev?prev.wave+1:0,waves:lv&&lv.waves?lv.waves:1,tm:prev?prev.tm:(lv&&lv.time?lv.time*60:0),wt2:0};
   dead.clear();booms=[];UI={mode:'play'};sg.clearRect(0,0,W,H);SPQ.clear();STP=[];SPCLR=1;LIVE={};SPRB={};splV++;SPD=[0,0,W,H];SPN=0;sprGen++;if(hasBoss)mkBoss(hasBoss);
   // 开局先悄悄把物理跑 3 秒，让堆起来的东西自己落稳（这段时间碰撞不算伤害），免得玩家还没开炮炸药就被压爆
   for(let n=0;n<180;n++)Engine.update(engine,DT);
@@ -234,6 +280,8 @@ function onCol(ev){
   }
 }
 function hurt(b,d,why){const g=b.g;if((g.kind!=='block'&&g.kind!=='target'&&g.kind!=='root'&&g.kind!=='shelf')||g.m==='wt'||g.shut||(g.safe>S.t&&why!=='boom'))return;if(g.t==='core'&&d>1)S.boss.flash=.25;
+  // 护盾先把伤害吃掉，破盾后剩下的才打到血上
+  if(g.shield>0){g.shHit=S.t;const a=Math.min(g.shield,d);g.shield-=a;d-=a;g.flash=.12;if(g.shield<=0){S.fx.push({txt:'破盾!',x:b.position.x,y:b.position.y-24,life:.7,sz:20,c:'#7ad8ff'});g.shield=0}if(d<=1e-6)return}
   if(g.frozen>0)d*=4;else if(wrapped(g))d*=.2;
   g.hp-=d;g.flash=.18;g.last=why;g.hitT=S.t;if(g.hp<=0){if(g.kind==='target'&&why==='boom'&&!dead.has(b))S.nd++;dead.add(b)}}
 function ignite(b){const g=b.g;if(g.gone||g.burn||wrapped(g)||g.shut)return;if(g.kind==='target'||g.kind==='root'||g.kind==='shelf'||(g.kind==='block'&&MAT[g.m].burn)){g.frozen=0;g.burn=1}}
@@ -305,13 +353,13 @@ function boom(s){const ty=s.g.type||s.g.m,up=S.rogue&&s.g.type?RG:null;let [R,D]
   const sh=bodies().filter(o=>o.g.kind==='wall'||(o.g.kind==='block'&&(o.g.m==='arm'||wrapped(o.g))));
   const nd0=S.nd;
   for(const b of bodies()){
-    const shelf=b.g.kind==='shelf';if(b.isStatic&&!shelf)continue;
+    const shelf=b.g.kind==='shelf';if(b.isStatic&&!shelf&&b.g.kind!=='target')continue;
     const dx=b.position.x-x,dy=b.position.y-y,d=Math.hypot(dx,dy)||1,live=b.g.kind==='target'||b.g.kind==='root';
     const cover=live&&sh.length>0&&Query.ray(sh,{x,y},b.position).length>0;
     // 木台子是长条：按爆炸点到台面矩形最近点的距离算，炸到哪一头都算数
     if(shelf){const cx=Math.max(b.bounds.min.x,Math.min(x,b.bounds.max.x)),cy=Math.max(b.bounds.min.y,Math.min(y,b.bounds.max.y)),e=Math.hypot(x-cx,y-cy);
       if(e<R&&D>0)hurt(b,D*Math.sqrt(1-e/R),'boom');if(ice&&e<R*.8)freeze(b);if(hot&&e<(ty==='oil'?96:56))ignite(b);continue}
-    if(d<R){const f=1-d/R,pk=b.g.m==='wt'?0:(ice?.25:1)*((b.g.m==='arm'||wrapped(b.g))&&!(b.g.frozen>0)?.25:1);if(D>0)hurt(b,D*Math.sqrt(f)*(cover?.25:1),'boom');Body.setVelocity(b,{x:b.velocity.x+dx/d*11*k*f*pk,y:b.velocity.y+dy/d*11*k*f*pk-2*f*pk})}
+    if(d<R){const f=1-d/R,pk=b.g.m==='wt'?0:(ice?.25:1)*((b.g.m==='arm'||wrapped(b.g))&&!(b.g.frozen>0)?.25:1);if(D>0)hurt(b,D*Math.sqrt(f)*(cover?.25:1),'boom');if(!b.isStatic)Body.setVelocity(b,{x:b.velocity.x+dx/d*11*k*f*pk,y:b.velocity.y+dy/d*11*k*f*pk-2*f*pk})}
     const e=d-ext(b);if(ice&&e<R*.8)freeze(b);if(hot&&!cover&&e<(ty==='oil'?96:56))ignite(b)}
   for(const r of S.ropes)if(!r.cut){const a=r.c.pointA,q=att(r);if(segDist(x,y,a.x,a.y,q.x,q.y)<R*.55+8)cut(r)}
   // 一发炸到一群：短暂慢动作 + 镜头推近 + 大字报数
@@ -349,9 +397,10 @@ function magnet(b,ts){const v=b.velocity,sp=Math.hypot(v.x,v.y);if(sp<2)return;l
   const na=a+Math.max(-TURN,Math.min(TURN,da));Body.setVelocity(b,{x:Math.cos(na)*sp,y:Math.sin(na)*sp})}
 function tick(){
   Engine.update(engine,DT);let mts=null;S.t++;if(S.settle>0)S.settle--;
+  if(S.tm>0&&!S.over&&--S.tm<=0){say('时间到!',W/2,300,40,'#ff3b2e',1.6);finish(false);return}
   for(const s of booms.splice(0))if(!s.g.gone)boom(s);
   for(const b of dead){if(b.g.gone)continue;const g=b.g,{x,y}=b.position;kill(b);
-    if(g.kind==='target'){const c=TG[g.t].j||TG[g.t].c;sfx('splat');if(S.gun){if(S.t-S.gun.kt>100)S.kills=0;S.gun.kt=S.t}S.kills++;S.score+=100*S.kills;grantCoins(COIN[g.t]||0);
+    if(g.kind==='target'){const c=TG[g.t].j||TG[g.t].c;sfx('splat');if(S.gun){if(S.t-S.gun.kt>100)S.kills=0;S.gun.kt=S.t}S.kills++;S.score+=100*S.kills;grantCoins((COIN[g.t]||0)*(S.gun?gcOf(S.gun).m:1));
       S.tot++;S.comboT=1.6;if(!S.gun)S.stop=Math.min(4,S.stop+2);S.shake=Math.max(S.shake||0,.14);
       puff(x,y,'#fff',6,4);goo(x,y,c,g.r>18?30:20,9);splat(x,y,g.r*1.7,c,1);
       if(COMBO[S.kills]||Math.random()<(S.kills>=5?.3:.15))lensFly(x,y,c,g.r>18);
@@ -361,13 +410,21 @@ function tick(){
       // 肉鸽强化：尸爆（稍等几帧再炸，形成一路连锁）、嗜血装填
       const cp=S.rogue?RG.corpse:S.pop?1:0;if(cp)S.pops.push({x,y,t:5,R:46+14*cp,D:12+5*cp,c});
       if(S.rogue&&RG.reload&&S.tot%RG.reload===0){S.ammo.push('sugar');say('装填 +1',OX+70,OY-70,22,'#7dffb0',1);if(S.state==='wait')S.state='aim'}
-      // 最后一株：慢动作 + 镜头推近
-      if(!targets().length&&!S.over&&!S.gun){S.slow=.9;S.zoom={x:Math.max(70,Math.min(W-70,x)),y:Math.max(70,Math.min(G-70,y))}}}
+      // 最后一株：慢动作 + 镜头推近（还有下一波就不推了）
+      if(!targets().length&&!S.over&&!S.gun&&S.wave+1>=S.waves){S.slow=.9;S.zoom={x:Math.max(70,Math.min(W-70,x)),y:Math.max(70,Math.min(G-70,y))}}}
     else if(g.kind==='root'){grantCoins(COIN.root||0);puff(x,y,'#5af0e6',14,4);say('藤蔓断了!',x,y-20,24,'#a8dc6c',1)}
     else if(g.kind==='shelf'){sfx('hit');S.score+=50;puff(x,y,'#d9b06a',10,3);chips(x,y,'#d59a55',14);say('台子塌了!',x,y-g.h/2-16,24,'#ffd65c',.9)}
     else if(g.m==='tnt'||g.m==='oil'){b.g.gone=0;boom(b)}
     else{S.score+=10;if(g.frozen>0){chips(x,y,'#cfefff',8);puff(x,y,'#fff',5,3)}else{puff(x,y,MAT[g.m].c,6,3);chips(x,y,g.burn?'#3a2a24':MAT[g.m].c,5)}}}
   dead.clear();
+  // 支援植物：护盾花给附近植物套盾（破盾后过一会儿慢慢回满），治疗花定时给附近植物回血
+  {const ts=targets();
+   if(S.t%20===0){const wards=ts.filter(b=>b.g.t==='ward'&&!b.g.burn&&!(b.g.frozen>0));
+     for(const b of ts){const g=b.g;if(g.t==='ward')continue;let inR=false;for(const w of wards)if(Math.hypot(w.position.x-b.position.x,w.position.y-b.position.y)<175){inR=true;break}
+       if(inR){if(!g.shMax){g.shMax=18;g.shield=18}if(S.t-(g.shHit||0)>90&&g.shield<g.shMax)g.shield=Math.min(g.shMax,g.shield+2)}
+       else if(g.shMax){g.shMax=0;g.shield=0}}}
+   for(const b of ts)if(b.g.t==='heal'&&!b.g.burn&&!(b.g.frozen>0)){const g=b.g;g.hc=(g.hc||0)+1;if(g.hc>=45){g.hc=0;
+     for(const o of ts){const q=o.g;if(o===b||q.t==='core'||q.t==='ward'||q.t==='heal'||q.hp>=q.max)continue;if(Math.hypot(o.position.x-b.position.x,o.position.y-b.position.y)<165){q.hp=Math.min(q.max,q.hp+4);S.fx.push({txt:'+',x:o.position.x+(Math.random()-.5)*20,y:o.position.y-22,life:.5,sz:18,c:'#7dffb0'})}}}}}
   let burning=S.pops.length>0;
   for(let i=S.pops.length-1;i>=0;i--){const q=S.pops[i];if(--q.t>0)continue;S.pops.splice(i,1);
     for(const b of bodies()){if(b.isStatic||b.g.kind==='shot')continue;const dx=b.position.x-q.x,dy=b.position.y-q.y,d=Math.hypot(dx,dy)||1,R=q.R+ext(b);if(d>R)continue;const f=Math.max(.15,1-d/R);
@@ -407,8 +464,10 @@ function tick(){
   if(S.gun){gunTick();if(S.gun.bs)wkTick()}
   if(S.boss)bossTick();
   if(!S.over){
-    if(!targets().length&&!(S.boss&&S.boss.dying>0)&&(!S.gun||(S.gun.bs&&S.gun.bs.dead))){if(++S.winT>45)finish(true)}
-    else if(S.state==='wait'){if(!burning)S.wt++;let mx=0;for(const b of bodies())if(!b.isStatic)mx=Math.max(mx,b.speed);S.calm=mx<.25&&!burning?S.calm+1:0;if(S.calm>50||S.wt>500)finish(false)}}
+    if(!targets().length&&!(S.boss&&S.boss.dying>0)&&(!S.gun||(S.gun.bs&&S.gun.bs.dead))){
+      if(S.wave+1<S.waves){if(++S.wt2>45){const p=S;say('第 '+(p.wave+2)+' 波来了!',W/2,300,40,'#ff8a3a',1.8);build(levelAt(p.lv).f,['sugar'],p.lv,p);return}}
+      else if(++S.winT>45)finish(true)}
+    else if(S.state==='wait'){if(!burning)S.wt++;let mx=0;for(const b of bodies())if(!b.isStatic)mx=Math.max(mx,b.speed);S.calm=mx<.25&&!burning?S.calm+1:0;if((S.calm>50||S.wt>500)&&!(S.wave+1<S.waves))finish(false)}}
   // 一次连爆炸掉十几株时别每杀一只就整份存档写一遍：一帧最多写一次
   if(coinDirty){coinDirty=false;put()}
 }
@@ -416,6 +475,10 @@ function tick(){
 // ---------- 机枪关：按住屏幕连发，虫群飞向炮台，清完后 Boss 从右边走过来 ----------
 // 手感都在这几个数上：r=火箭大小（普通火箭弹是 11），rate=几帧一发，spd=子弹速度，dmg=每发伤害，hp=防线能被撞几次
 const GUN={rate:4,spd:17,dmg:7,hp:10,r:6};
+// 仿捕鱼达人：炮台倍率越高，单发消耗的金币和击杀奖励都按倍率放大，子弹威力/射速也略强
+const GCANNON=[{m:1,cost:0,dmg:7,rate:4,r:6},{m:2,cost:1,dmg:7,rate:4,r:6.8},{m:5,cost:3,dmg:7,rate:4,r:7.8},{m:10,cost:6,dmg:8,rate:4,r:8.8},{m:20,cost:12,dmg:9,rate:3,r:10}];
+const gcOf=g=>GCANNON[g.lv]||GCANNON[0];
+function gunStep(d){if(!S||!S.gun||S.over)return;const lv=Math.max(0,Math.min(GCANNON.length-1,S.gun.lv+d));if(lv===S.gun.lv)return;S.gun.lv=lv;const A=GCANNON[lv];say('炮台 ×'+A.m+'！'+(A.cost?'每发消耗 '+A.cost+' 金币':'免费开炮'),W/2,300,26,'#ffe14a',1.2)}
 // 机枪关的默认难度（关卡的 gun 字段可逐项覆盖，将来做新机枪关或调某关难度只改关卡配置）
 const GUNDEF={cd0:75,cd1:30,n0:3,n1:7,fly0:1.1,fly1:.9,spdUp:0,pot:.3,thorn:.9,
   wk:{hp:2400,v:.12,rv:.2,iv:1.3,spawn:160,rspawn:100,add:3,radd:4,cap:14,wv:0,sacT:150}};
@@ -446,16 +509,20 @@ function gunTick(){const g=S.gun,d=g.d,mx=OX+4,my=OY+2;if(S.over)return;
   for(const o of ts){const f=o.g.fly;if(!f||o.g.gone)continue;const dx=mx-o.position.x,dy=my-30-o.position.y,d=Math.hypot(dx,dy)||1,w=Math.sin(S.t*.07+f.ph)*1.3;
     if(d<44){const {x,y}=o.position;kill(o);g.hp--;sfx('hurt');puff(x,y,'#ff5ad0',10,4);say('防线 -1',OX+40,OY-70,24,'#ff3b2e',.8);S.shake=.3;S.flash=.06;if(g.hp<=0){finish(false);return}continue}
     Body.setVelocity(o,{x:dx/d*f.sp-dy/d*w,y:dy/d*f.sp+dx/d*w})}
-  if(g.hold){const a=Math.atan2(g.hold.y-my,g.hold.x-mx);S.ang=a;if(S.t%GUN.rate===0){const c=Math.cos(a),s=Math.sin(a);g.bul.push({x:mx+c*38,y:my+s*38,vx:c*GUN.spd,vy:s*GUN.spd});g.fc++;sfx('shoot');S.fx.push({sp:1,x:mx+c*40,y:my+s*40,vx:c*4+(Math.random()-.5)*4,vy:s*4-2,life:.15,col:'#d8fbff'})}}
+  if(g.hold){const a=Math.atan2(g.hold.y-my,g.hold.x-mx);S.ang=a;let A=gcOf(g);
+    // 金币不够当前档位：自动降到付得起的档位
+    if(A.cost>0&&(save.coins|0)<A.cost){let lv=g.lv;while(lv>0&&(save.coins|0)<GCANNON[lv].cost)lv--;g.lv=lv;A=GCANNON[lv];if(S.t-(g.poorT||0)>45){g.poorT=S.t;say('金币不足 炮台自动降到 ×'+A.m,W/2,300,24,'#ff9d8a',1.1)}}
+    if(S.t%A.rate===0){if(A.cost>0){save.coins=(save.coins|0)-A.cost;save.walletAt=Date.now();coinDirty=true}
+      const c=Math.cos(a),s=Math.sin(a);g.bul.push({x:mx+c*38,y:my+s*38,vx:c*GUN.spd,vy:s*GUN.spd,dmg:A.dmg,r:A.r});g.fc++;sfx('shoot');S.fx.push({sp:1,x:mx+c*40,y:my+s*40,vx:c*4+(Math.random()-.5)*4,vy:s*4-2,life:.15,col:'#d8fbff'})}}
   for(let i=g.bul.length-1;i>=0;i--){const q=g.bul[i];q.x+=q.vx;q.y+=q.vy;let hit=q.x<-20||q.x>W+20||q.y<-20||q.y>G;
-    if(!hit)for(const o of ts)if(!o.g.gone&&o.g.hp>0&&Math.hypot(q.x-o.position.x,q.y-o.position.y)<ext(o)+5){hurt(o,GUN.dmg,'hit');hit=true;break}
+    if(!hit)for(const o of ts)if(!o.g.gone&&o.g.hp>0&&Math.hypot(q.x-o.position.x,q.y-o.position.y)<ext(o)+5){hurt(o,q.dmg||GUN.dmg,'hit');hit=true;break}
     // 巨兽：肚子下面发光的囊是弱点（三倍伤害），背甲和头是普通伤害
     if(!hit&&b&&b.hp>0){const sc=WK.sacs[b.si],crit=Math.hypot(q.x-(b.x+sc[0]),q.y-(by+sc[1]))<sc[2]+3;
-      if(crit||Math.hypot(q.x-b.x,q.y-(by-15))<80||Math.hypot(q.x-(b.x-100),q.y-(by+12))<34){hit=true;b.hp-=GUN.dmg*(crit?3:1);b.flash=.12;
+      if(crit||Math.hypot(q.x-b.x,q.y-(by-15))<80||Math.hypot(q.x-(b.x-100),q.y-(by+12))<34){hit=true;b.hp-=(q.dmg||GUN.dmg)*(crit?3:1);b.flash=.12;
         if(crit){b.flash=.2;b.ko=Math.min(60,(b.ko||0)+3);S.shake=Math.max(S.shake||0,.26);S.flash=Math.max(S.flash||0,.05);
           goo(q.x,q.y,'#fff06a',6,6);chips(q.x,q.y,'#fff06a',4);S.fx.push({ring:1,x:q.x,y:q.y,life:.22,R:30});
           if(S.t-b.ct>20){b.ct=S.t;b.lx=Math.min(500,b.lx+12);b.ko=Math.min(60,b.ko+6);S.stop=Math.max(S.stop||0,2);sfx('step');say('弱点命中!',q.x,q.y-26,24,'#fff06a',.6)}}
-        if(b.hp<=0){b.dying=110;sfx('bigboom');S.slow=1.6;S.zoom={x:Math.min(W-70,b.x),y:by};S.score+=3000;grantCoins(200);say(WK.n+' 倒下了!',W/2,300,40,'#fff06a',2.4);for(const o of ts){o.g.last='boom';dead.add(o)}}}}
+        if(b.hp<=0){b.dying=110;sfx('bigboom');S.slow=1.6;S.zoom={x:Math.min(W-70,b.x),y:by};S.score+=3000;grantCoins(200*gcOf(g).m);say(WK.n+' 倒下了!',W/2,300,40,'#fff06a',2.4);for(const o of ts){o.g.last='boom';dead.add(o)}}}}
     if(hit){g.bul.splice(i,1);if(q.y<=G&&q.x>=0&&q.x<=W&&q.y>=0)sfx('hit');if(q.y<=G&&S.fx.length<300)S.fx.push({sp:1,x:q.x,y:q.y,vx:-q.vx*.2+(Math.random()-.5)*5,vy:-q.vy*.2-2,life:.2,col:'#ffd65c'})}}}
 
 // ---------- 机枪关 Boss：裂地巨兽 ----------
@@ -511,7 +578,8 @@ function finish(win){S.over=true;S.win=win;if(!noSave)sfx(win?'win':'lose');cons
   // 普通关过关先进「三选一宝箱」阶段（仍在 result 模式里），开完箱点「领取奖励」再切到结算
   if(win)UI={mode:'result',win,st,left,n:targets().length,t:0,used:S.supply?S.supply.length:0,stage:'chest',ct:0,cpick:-1,cphase:'pick',creward:null,ccoins:null,hint:0,cselT:0,copenT:0};
   else UI={mode:'result',win,st,left,n:targets().length,t:0,used:S.supply?S.supply.length:0}}
-function menu(){UI={mode:'menu'};track('page',{p:'menu'})}
+let menuPage=0;const LV_PER=12;
+function menu(){TREE=null;UI={mode:'menu'};menuPage=Math.max(0,Math.floor(save.stars.filter(s=>s>0).length/LV_PER));track('page',{p:'menu'})}
 function home(){UI={mode:'home'};track('page',{p:'home'})}
 let shopFrom='home';
 function openShop(){shopFrom=UI.mode==='menu'?'menu':'home';UI={mode:'shop',msg:'',msgT:0};dirty=1;track('page',{p:'shop'})}
@@ -567,14 +635,21 @@ function pull(){const d=S.drag;if(!d)return null;
   let dx=d.x-d.sx,dy=d.y-d.sy;const l=Math.hypot(dx,dy);if(l>PMAX){dx*=PMAX/l;dy*=PMAX/l}
   // （原来往下拉不能让弹药低于地面——弹弓时代的限制，炮台不需要，而且它让往高处打的力度只剩八成，最上层打不到）
   return {dx,dy,l:Math.hypot(dx,dy)}}
-function down(x,y){dirty=1;if(uiTap(x,y))return;y-=DY;if(!S||S.over||UI.mode!=='play')return;
+function down(x,y){dirty=1;
+  // 选关页（赤霞藤梯）：按住空白处可以上下拖动巨藤
+  if(UI.mode==='menu'&&menuBg){if(uiTap(x,y))return;if(TREE){TREE.drag={sx:x,sy:y,sc:TREE.tgt,moved:0};TREE.tgt=TREE.cam}return}
+  if(uiTap(x,y))return;y-=DY;if(!S||S.over||UI.mode!=='play')return;
   // 底部弹药栏：瞄准阶段点一下就换成那枚导弹
   if(S.gun){S.gun.hold={x,y};return}
   if(S.state==='aim'&&y>G+8&&y<G+64&&x>TX-TS/2){const i=Math.round((x-TX)/tsp());if(i>=0&&i<S.ammo.length)S.sel=i;return}
   if(S.state==='aim'&&S.ammo.length)S.drag=CFG.line&&inPad(x,y)?{sx:PAX,sy:PAY,x,y,pad:1}:{sx:x,sy:y,x,y};else if(S.state==='fly')tap(x,y)}
 const inP=(x,y)=>{const b=PRESS,yy=y-(b.oy||0);return x>=b.x&&x<=b.x+b.w&&yy>=b.y&&yy<=b.y+b.h};
-function move(x,y){if(PRESS){const v=inP(x,y);if(v!==PRESS.in){PRESS.in=v;dirty=1}return}if(SET){if(SET.drag){slideTo(x);dirty=1}return}y-=DY;if(S&&S.gun&&S.gun.hold)S.gun.hold={x,y};if(S&&S.drag){const d=S.drag;d.x=x;d.y=y;(d.h||(d.h=[])).push([performance.now(),x,y]);if(d.h.length>20)d.h.shift()}}
-function up(){if(PRESS){const b=PRESS;PRESS=null;dirty=1;if(b.in)b.fn();return}if(SET){SET.drag=null;return}if(S&&S.gun)S.gun.hold=null;if(!S||!S.drag)return;unjitter(S.drag);const p=pull(),d=S.drag;S.drag=null;if(p&&p.l>CANCEL_R&&!inCancel(d)&&!(d.pad&&!d.h)){S.lastPull={dx:p.dx,dy:p.dy};const v=assist(-p.dx*VK,-p.dy*VK);fire(v.x,v.y)}}
+function move(x,y){
+  if(UI.mode==='menu'&&menuBg&&TREE&&TREE.drag){const dy=y-TREE.drag.sy;TREE.drag.moved=Math.max(TREE.drag.moved,Math.abs(dy));const cap=(Math.max(save.stars.filter(s=>s>0).length,30)+120)*T_STEP;TREE.tgt=Math.max(0,Math.min(cap,TREE.drag.sc+dy));dirty=1;return}
+  if(PRESS){const v=inP(x,y);if(v!==PRESS.in){PRESS.in=v;dirty=1}return}if(SET){if(SET.drag){slideTo(x);dirty=1}return}y-=DY;if(S&&S.gun&&S.gun.hold)S.gun.hold={x,y};if(S&&S.drag){const d=S.drag;d.x=x;d.y=y;(d.h||(d.h=[])).push([performance.now(),x,y]);if(d.h.length>20)d.h.shift()}}
+function up(){if(PRESS){const b=PRESS;PRESS=null;dirty=1;if(b.in)b.fn();return}if(SET){SET.drag=null;return}
+  if(UI.mode==='menu'&&menuBg&&TREE&&TREE.drag){const d=TREE.drag;TREE.drag=null;dirty=1;if(d.moved<10&&TREE.vis){const hit=TREE.vis.find(([n,x,y,r])=>Math.hypot(x-d.sx,y-d.sy)<r);
+      if(hit&&hit[0]<=save.stars.filter(s=>s>0).length+1)startLevel(hit[0]-1)}return}if(S&&S.gun)S.gun.hold=null;if(!S||!S.drag)return;unjitter(S.drag);const p=pull(),d=S.drag;S.drag=null;if(p&&p.l>CANCEL_R&&!inCancel(d)&&!(d.pad&&!d.h)){S.lastPull={dx:p.dx,dy:p.dy};const v=assist(-p.dx*VK,-p.dy*VK);fire(v.x,v.y)}}
 // 松手防抖：手指离开屏幕那一下常会滑几个像素，把瞄好的角度带偏。最后 80 毫秒里只是小幅抖动（< 14 像素）就按抖之前的位置算
 function unjitter(d){if(!d.h)return;const now=performance.now();let q=null;for(let i=d.h.length-1;i>=0;i--)if(now-d.h[i][0]>=80){q=d.h[i];break}
   if(q&&Math.hypot(d.x-q[1],d.y-q[2])<14){d.x=q[1];d.y=q[2]}}
@@ -612,7 +687,7 @@ function assist(vx,vy){const c=aimCtx();if(!c.ts.length||sim(vx,vy,c).hit)return
   for(let i=-12;i<=12;i++)for(const k of [0,-1,1,-2,2]){const da=i/12*AIM_A,ds=k/2*AIM_S,sc=Math.abs(i)/12+Math.abs(k)/2;if(sc>=bs)continue;
     const v={x:Math.cos(an+da)*sp*(1+ds),y:Math.sin(an+da)*sp*(1+ds)};if(sim(v.x,v.y,c).hit){best=v;bs=sc}}
   return best||{x:vx,y:vy}}
-function cancel(){if(PRESS){PRESS=null;dirty=1}if(S){S.drag=null;if(S.gun)S.gun.hold=null}}
+function cancel(){if(PRESS){PRESS=null;dirty=1}if(TREE)TREE.drag=null;if(S){S.drag=null;if(S.gun)S.gun.hold=null}}
 
 // ---------- 绘制（蜡笔末日风） ----------
 const INK='#17110f',PAPER='#d9cdb2',LITE='#f0e6d0',FONT='"Hannotate SC","HanziPen SC","Yuanti SC","Kaiti SC",cursive,sans-serif';
@@ -800,7 +875,7 @@ function liveSpr(key,x0,y0,w,h,fn,every){if(!NATIVE||C!==ctx){fn();return true}
 // 木台子受伤、着火、冰冻、受击闪白时要现画（裂纹/火/冰），完好的走缓存
 const shelfLive=g=>g.kind==='shelf'&&(g.burn||g.frozen>0||g.flash>0||g.hp<g.max*.6);
 // 能直接用缓存图的物体（和 drawBody0 里走缓存的条件一致）
-function cachedBody(g){return (STK[g.kind]!=null&&!shelfLive(g))||(g.kind==='block'&&!(g.flash>0))||(g.kind==='target'&&SPR_OK[g.t]&&!g.burn&&!(g.frozen>0)&&!(g.flash>0))}
+function cachedBody(g){return (STK[g.kind]!=null&&!shelfLive(g))||(g.kind==='block'&&!(g.flash>0))||(g.kind==='target'&&SPR_OK[g.t]&&!g.burn&&!(g.frozen>0)&&!(g.flash>0)&&!g.elite&&!g.shMax&&!(g.shield>0))}
 function drawBody(b){const g=b.g;if(!NATIVE||C!==ctx||g.kind==='boss'){drawBody0(b);return}
   if(cachedBody(g)){const n=NAT.length;drawBody0(b);if(NAT.length===n)CVU=1;return}
   const p=b.position,hs=(g.r?g.r*2.2:Math.hypot(g.w||0,g.h||0)*.6)+26;
@@ -857,7 +932,7 @@ function drawBody0(b){const g=b.g,p=b.position;
     else{dot(0,0,r*1.55*pu,'rgba(255,240,106,.2)');wcirc(0,0,r*pu,77,1.2);ink(TG.core.c,3);dot(0,0,r*.66*pu,'#ff9a3a');dot(0,0,r*.42*pu,'#ff3b6a');C.beginPath();C.ellipse(0,0,r*.09,r*.32,0,0,7);C.fillStyle='#0d0507';C.fill();dot(-r*.42,-r*.44,r*.14,'#fff');
       C.beginPath();C.arc(0,0,r+7,-1.571,-1.571+6.283*Math.max(0,g.hp/g.max));C.strokeStyle='#ff3b2e';C.lineWidth=3.4;C.lineCap='round';C.stroke()}
     stat(g,r,77)}
-  else if(g.kind==='target'&&C===ctx&&SPR_OK[g.t]&&!g.burn&&!(g.frozen>0)&&!(g.flash>0)){const hs=g.r*2+8,hurt=g.hp<g.max*.55,key=g.t+BO+(hurt?'h':''),img=SPR[key]||(SPR[key]=mkSpr(g,hs,hurt));if(NATIVE)NAT.push({c:img,x:p.x,y:p.y,a:b.angle,w:hs*2,h:hs*2});else C.drawImage(img,-hs,-hs,hs*2,hs*2)}
+  else if(g.kind==='target'&&C===ctx&&SPR_OK[g.t]&&!g.burn&&!(g.frozen>0)&&!(g.flash>0)&&!g.elite&&!g.shMax&&!(g.shield>0)){const hs=g.r*2+8,hurt=g.hp<g.max*.55,key=g.t+BO+(hurt?'h':''),img=SPR[key]||(SPR[key]=mkSpr(g,hs,hurt));if(NATIVE)NAT.push({c:img,x:p.x,y:p.y,a:b.angle,w:hs*2,h:hs*2});else C.drawImage(img,-hs,-hs,hs*2,hs*2)}
   else if(g.kind==='target'&&TG[g.t].sh){const t=TG[g.t],hurtF=g.hp<g.max*.55,tw=g.frozen>0?0:BO-1,sd=g.r*5+1;C.lineCap=C.lineJoin='round';C.scale(SK,SK);
     if(g.t==='cactus'){ // 囊茎：三个鼓囊囊的肉球叠成一根茎，每个球一只眼，两条卷须手臂，头顶垂着一颗发光的诱饵
       for(const k of [-1,1]){C.beginPath();C.moveTo(k*9,2);C.bezierCurveTo(k*24,7,k*29,-12,k*19,-13-tw*k);C.bezierCurveTo(k*13,-13,k*15,-6,k*20,-8);C.strokeStyle=INK;C.lineWidth=6;C.stroke();C.strokeStyle='#8a4ad6';C.lineWidth=3;C.stroke()}
@@ -890,6 +965,15 @@ function drawBody0(b){const g=b.g,p=b.position;
       C.beginPath();C.ellipse(ix,ey,er*.1,er*.42,0,0,7);C.fillStyle='#0d0507';C.fill();dot(ix-er*.3,ey-er*.32,er*.12,'#fff');
       if(hurtF){C.strokeStyle='#ff3b2e';C.lineWidth=2;C.beginPath();C.moveTo(-er*.3,ey+er*.9);C.lineTo(-er*.36,ey+er*1.9);C.moveTo(er*.4,ey+er*.85);C.lineTo(er*.44,ey+er*1.5);C.stroke()}
       for(const k of [-1,1])eye(k*r*.76,r*.18,r*.1,'#ff5ad0',0);zig(-r*.5,r*.5,r*.56,8,r*.2,'#5af0e6')}
+    else if(g.t==='ward'){ // 护盾花：深蓝圆球，外面一圈转动的青色小盾
+      for(let i=0;i<6;i++){const a=i*1.047+tt*.7,px=Math.cos(a)*r*1.25,py=Math.sin(a)*r*1.25;blob([[px,py-5],[px+5,py],[px,py+5],[px-5,py]]);ink('#bfefff',1.4)}
+      wcirc(0,0,r,sd,1);ink(t.c);dot(0,0,r*.6,'rgba(180,240,255,.35)');C.beginPath();C.arc(0,0,r*.55,0,7);C.strokeStyle='#bfefff';C.lineWidth=3;C.stroke();
+      eye(-r*.22,-r*.12,r*.19,'#fff06a',tw,hurtF);eye(r*.28,r*.1,r*.15,'#bfefff',tw)}
+    else if(g.t==='heal'){ // 治疗花：绿色花苞，头顶三片叶子，胸口一个白色十字
+      for(let i=0;i<3;i++){const a=-2.5+i*.8;blob([[0,-r*.5],[Math.cos(a)*r*1.45,Math.sin(a)*r*1.45-r*.3],[Math.cos(a+.35)*r*1.45,Math.sin(a+.35)*r*1.45-r*.3]]);ink('#7dffb0',1.5)}
+      wcirc(0,0,r,sd,1);ink(t.c);dot(0,0,r*.55,'rgba(224,255,232,.3)');
+      C.fillStyle='#e0ffe8';C.fillRect(-r*.12,-r*.42,r*.24,r*.84);C.fillRect(-r*.42,-r*.12,r*.84,r*.24);
+      eye(-r*.44,-r*.3,r*.13,'#0d0507',tw,hurtF);eye(r*.44,-r*.3,r*.13,'#0d0507',tw)}
     else{const rg=g.t==='vine',sp=g.t==='spore';
       // 再生水母：一圈发光触须；脉冲菌囊：头顶三颗会喷孢子的泡；三眼瘤：一圈卷曲的肉质花瓣
       rg?tend(10,.3,.6283,r,r*1.62,tt,'#1f8a7a','#eaffb0',2):tend(5,.45,.56,r,r*1.55,tt,sp?'#b0402a':'#4a2f9a',t.d,2.2);
@@ -915,6 +999,10 @@ function drawBody0(b){const g=b.g,p=b.position;
     else for(const t of [-.4,0,.4])w>h?dot(t*w,0,1.8,'#394353'):dot(0,t*h,1.8,'#394353')}
   else if(g.kind==='curb'){wrect(-g.w/2,-g.h/2,g.w,g.h,98);ink('#6a4a3a');C.strokeStyle='#3a261c';C.lineWidth=1.5;wline(-1,-g.h/2+6,1,g.h/2-6,99,1);C.stroke()}
   else if(g.kind==='bounce'){const w=g.w,h=g.h;wrect(-w/2,-h/2,w,h,96);ink('#dfe6ee');C.strokeStyle='#4fe3ff';C.lineWidth=3;C.lineCap='round';wline(-w/2+6,0,w/2-6,0,97,.4);C.stroke()}
+  // 护盾泡泡 + 精英金环/王冠
+  if(g.kind==='target'&&g.shield>0){const rr=(g.r||22)+9,al=Math.min(1,g.shield/(g.shMax||18));C.beginPath();C.arc(0,0,rr,0,7);C.fillStyle='rgba(120,220,255,'+(.12+.18*al)+')';C.fill();C.strokeStyle='rgba(160,235,255,'+(.35+.55*al)+')';C.lineWidth=2.4;C.stroke()}
+  if(g.kind==='target'&&g.elite){const rr=(g.r||22)+5;C.beginPath();C.arc(0,0,rr,0,7);C.strokeStyle='#ffd23a';C.lineWidth=2.6;C.stroke();
+    C.beginPath();C.moveTo(-rr*.6,-rr*.7);C.lineTo(-rr*.62,-rr*1.35);C.lineTo(-rr*.22,-rr);C.lineTo(0,-rr*1.55);C.lineTo(rr*.22,-rr);C.lineTo(rr*.62,-rr*1.35);C.lineTo(rr*.6,-rr*.7);C.closePath();C.fillStyle='#ffd23a';C.fill();C.strokeStyle=INK;C.lineWidth=1.6;C.stroke()}
   C.restore();if(g.kind==='shot')g.hit?drawShot(g.type,p.x,p.y,b.angle,g.r):drawShot(g.type,p.x,p.y,Math.atan2(b.velocity.y,b.velocity.x),g.r,1)}
 // 苍蝇翅膀缓存：半轴 16×6 的椭圆画一次；kx/ky = 图尺寸 / 椭圆尺寸
 let WGC=null;
@@ -1020,7 +1108,7 @@ function drawWorld(){BOF=(performance.now()/170|0)%3;BO=NATIVE?0:BOF;C=ctx;const
     if(b.g.fly)onRec('under',true,()=>{{const r=b.g.r,fl=Math.sin(T*22+b.g.fly.ph)*.5;for(const k of [-1,1]){if(NATIVE){const c=wingImg();C.save();C.translate(b.position.x+k*r*.95,b.position.y-r*.35);C.rotate(k*(fl-.5));C.img(c,0,0,r*1.6*c.kx,r*.6*c.ky);C.restore();continue}C.beginPath();C.ellipse(b.position.x+k*r*.95,b.position.y-r*.35,r*.8,r*.3,k*(fl-.5),0,7);C.fillStyle='rgba(200,250,255,.55)';C.fill();C.strokeStyle=INK;C.lineWidth=1.6;C.stroke()}}});
     drawBody(b)}
   if(S.boss){if(NATIVE){const B=S.boss,x0=Math.min(320,B.tx-B.sr)-40,y0=Math.min(560,B.ty-B.sr)-50,x1=Math.max(380,B.tx+B.sr)+40,y1=Math.max(700,B.ty+B.sr)+60;liveSpr('tent',x0,y0,x1-x0,y1-y0,()=>drawTent(T),1)}else drawTent(T)}
-  if(S.gun)for(const q of S.gun.bul)drawShot('sugar',q.x,q.y,Math.atan2(q.vy,q.vx),GUN.r,1);   // 小号火箭弹
+  if(S.gun)for(const q of S.gun.bul)drawShot('sugar',q.x,q.y,Math.atan2(q.vy,q.vx),q.r||GUN.r,1);   // 小号火箭弹
   const ang=p&&p.l>CANCEL_R?Math.atan2(-p.dy,-p.dx):(S.ang==null?-1.1:S.ang);S.ang=ang;const rec=p?p.l/PMAX*10:0;
   // —— 悬浮导弹车（未来风）：能量平台 + 悬浮底盘 + 电磁发射舱；蓄力越满，线圈和炮口越亮（画法见 drawLauncher）
   {const pul=.6+.4*Math.sin(T*5),chg=p?p.l/PMAX:0,kx=rec*.4;if(NATIVE)launcherNative(T,ang,chg,kx,pul);else drawLauncher(null,T,ang,chg,kx,pul)}
@@ -1059,7 +1147,7 @@ function drawWorld(){BOF=(performance.now()/170|0)%3;BO=NATIVE?0:BOF;C=ctx;const
     else if(NATIVE){C.globalAlpha=Math.min(1,f.life*2)*(f.sm?.75:1);C.img(RDOT,f.x,f.y,f.r*2+2,f.r*2+2,f.col);C.globalAlpha=1}
     else{C.globalAlpha=Math.min(1,f.life*2)*(f.sm?.75:1);C.beginPath();C.arc(f.x,f.y,f.r,0,7);C.fillStyle=f.col;C.fill();C.strokeStyle=INK;C.lineWidth=1.3;C.stroke();C.globalAlpha=1}}});
   onRec('scr',null,()=>{WT();if(S.flash>0){if(NATIVE){C.globalAlpha=Math.min(.7,S.flash*7);C.box(0,-DY,W,SH,'#fff4dc');C.globalAlpha=1}else{C.fillStyle=`rgba(255,244,220,${Math.min(.7,S.flash*7)})`;C.fillRect(0,-DY,W,SH)}}});
-  if(!NATIVE){hudB();hudT1()}
+  if(!NATIVE)hudT1()
   ST();if(S.comboT>0&&S.kills>=3&&NATIVE){txtSpr(NAT3,'×'+S.kills+' 连杀',34,'#ff3b2e',7,W-18,158+TOFF,'right',Math.min(1,S.comboT*2),1+Math.max(0,S.comboT-1.4)*2.5,-.08)}
   else if(S.comboT>0&&S.kills>=3){const z=1+Math.max(0,S.comboT-1.4)*2.5;C.save();C.translate(W-18,158+TOFF);C.scale(z,z);C.rotate(-.08);C.font='700 34px '+FONT;C.textAlign='right';C.lineJoin='round';C.lineWidth=7;C.strokeStyle=INK;C.globalAlpha=Math.min(1,S.comboT*2);C.strokeText('×'+S.kills+' 连杀',0,0);C.fillStyle='#ff3b2e';C.fillText('×'+S.kills+' 连杀',0,0);C.restore()}
   // 飞向镜头的汁液团
@@ -1081,7 +1169,7 @@ function drawWorld(){BOF=(performance.now()/170|0)%3;BO=NATIVE?0:BOF;C=ctx;const
     C.beginPath();C.ellipse(l.x-R*.2,l.y-R*.24,R*.25,R*.12,-.6,0,7);C.fillStyle='rgba(255,255,255,.55)';C.fill();dot(l.x+R*.2,l.y+R*.12,R*.07,'rgba(255,255,255,.5)');C.globalAlpha=1}});INW=0;
 }
 // ---------- 界面（原来是网页按钮，这里全部画在画布上并自己做点击判定） ----------
-let BTN=[],homeBg=null,homeLogo=null,menuBg=null,menuArt={},chestArt={};
+let BTN=[],homeBg=null,homeLogo=null,menuBg=null,menuArt={},chestArt={},treeArt={};
 // ---------- 微信分享：文案跟着当前画面走（过关炫耀、卡关求助、肉鸽晒战绩……），配一张现画的 5:4 卡片 ----------
 const SHT=['外星植物入侵了！快来帮我守住防线','一发导弹炸飞一整锅植物，太解压了','这些植物有点怪……你能打到第几关？'];
 function shareInfo(){
@@ -1114,6 +1202,13 @@ function cover(img){ST();const k=Math.max(W/img.width,SH/img.height),w=img.width
 // —— 顶栏/底栏（原生渲染时各画在一张小画布上，内容变了才重画、才上传）——
 // 底栏：弹药栏 + 剩余植物/得分
 function hudB(){WT();const sp=tsp();
+  // 机枪关：仿捕鱼炮台，底部「- / 档位 / +」调倍率；倍率越高每发越贵、击杀金币越多
+  if(S.gun&&UI.mode==='play'&&!S.over){const A=gcOf(S.gun),y=G+12;
+    btn(38,y,66,46,'－','#e2c98f',()=>gunStep(-1),INK);
+    btn(W-38-66,y,66,46,'＋','#e2c98f',()=>gunStep(1),INK);
+    wrect(114,y,312,46,0,.5);ink('#3a2a24',2.2);
+    label('炮台 ×'+A.m+(A.cost?'  每发 -'+A.cost+' 金币':'  免费开炮'),W/2,y+30,20,A.cost&&(save.coins|0)<A.cost?'#ff9d8a':'#ffe14a',4);
+  }
   // 弹药栏：瞄准时点一下换弹
   if(S.ammo.length){wrect(TX-27,G+9,(S.ammo.length-1)*sp+54,54,81);ink('#3a2a24',2.2);
     S.ammo.forEach((t,i)=>{const x=TX+i*sp;if(i===S.sel&&S.state==='aim'){const bw=Math.min(36,Math.max(18,sp-4));wrect(x-bw/2,G+13,bw,46,82,.6);ink('#f2d23a',2)}drawShot(t,x,TY+3,-1.571,AM[t].r*.95*Math.min(1,sp/34))})}
@@ -1131,6 +1226,7 @@ function hudT1(){ST();const wk=S.gun&&S.gun.bs;if(S.boss||wk){const f=bossF();wr
   // 战斗数据条（虫群/植物、防线、得分）：从底部挪到顶栏下面，字更大、深色底加金边更醒目
   if(UI.mode==='play'){
     const P=[];if(S.gun)P.push(['虫群 '+(S.gun.left+targets().length),'#fff2b8'],['防线 '+Math.max(0,S.gun.hp),'#ff9d8a']);else{P.push(['植物 '+targets().length,'#fff2b8']);if(S.rogue)P.push(['防线 '+RG.hp,'#ff9d8a'])}
+    if(S.tm>0){const sc=Math.ceil(S.tm/60);P.push(['时间 '+sc,sc<=10?'#ff6a5a':'#fff2b8'])}
     P.push(['得分 '+S.score,'#ffe14a']);
     const fs=21;C.font='700 '+fs+'px '+FONT;C.textAlign='left';let tw=0;const ws=P.map(p=>{const w=C.measureText(p[0]).width;tw+=w;return w});const gap=16;tw+=gap*(P.length-1);
     const ph=36,py=88+TOFF,px=W/2-tw/2-15,pw=tw+30,pr=ph/2;
@@ -1144,113 +1240,151 @@ function hudT0(){setBtn(12);
   // 辅助线开关（炮台旁的瞄准盘）：设置按钮正下方（和 Boss 血条同一行，血条在中间不挡）；开 = 黄色，关 = 灰色
   if(UI.mode==='play'&&!S.gun&&!SET)btn(12,90+TOFF,70,36,'辅助线',CFG.line?'#f2d23a':'#77787f',()=>{CFG.line=CFG.line?0:1;saveCfg()},CFG.line?INK:LITE);
   if(UI.mode==='play')label('金币 '+(save.coins|0)+(S.supply&&S.supply.length?'   补给 '+S.supply.length:''),12,150+TOFF,16,'#f2d23a',4,'left');
-  const ty=TB.y+TB.h/2+7;if(S.rogue)label((S.boss?'Boss · ':'')+'第 '+RG.stage+' 波 · '+(RG.score+S.score)+' 分',TCX,ty,19,LITE,5);else label((S.lv+1)+' · '+LV[S.lv].name,TCX,ty,21,LITE,5)}
+  const ty=TB.y+TB.h/2+7;if(S.rogue)label((S.boss?'Boss · ':'')+'第 '+RG.stage+' 波 · '+(RG.score+S.score)+' 分',TCX,ty,19,LITE,5);else label((S.lv+1)+' · '+levelAt(S.lv).name,TCX,ty,21,LITE,5)}
 const NOOP=new Proxy({},{get:(t,k)=>k==='measureText'?()=>({width:0}):()=>{},set:()=>true});
 const HT=Math.ceil(216+TOFF),HB=H-G,mk=(h)=>{const c=document.createElement('canvas');c.width=Math.round(W*SCL);c.height=Math.ceil(h*SCL);c.v=0;c.sig='';return c};
 const hudTop=NATIVE?mk(HT):null,hudBot=NATIVE?mk(HB):null;
 function hudPass(c,y0,sig,fn){const ch=sig!==c.sig,x=c.getContext('2d'),ob=BO;BO=0;if(ch){x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,c.width,c.height);c.sig=sig;c.v++}
   C=ch?x:NOOP;YO=y0;HALO=true;try{fn()}finally{C=ctx;YO=0;HALO=false;BO=ob}}
 function drawHud(){const on=topOn(),bot=S&&UI.mode!=='shop'&&!((UI.mode==='home'||UI.mode==='about')&&homeBg);
-  hudPass(hudTop,0,on?[UI.mode,S.rogue?RG.stage+'/'+(RG.score+S.score):S.lv,curTip(),bossF().toFixed(3),CFG.line,S&&S.gun?1:0,SET?1:0,PRESS&&PRESS.in?PRESS.x+','+PRESS.y:'',save.coins|0,S.supply?S.supply.length:0,S.gun?S.gun.left+targets().length+'/'+Math.max(0,S.gun.hp):targets().length,S.rogue?RG.hp:'',S.score].join('|'):'-',()=>{if(on){ST();hudT0();hudT1()}});
-  hudPass(hudBot,DY+G,bot?[UI.mode,S.ammo.join(),S.sel,S.state].join('|'):'-',()=>{if(bot)hudB()})}
-// ---------- 选关页（新设计稿，见 design/level-select/mockup.png） ----------
-// 素材在 assets/resources/level-select/：bg 是干净背景（温室标题/副标题卷轴/首页按钮/底部肉鸽按钮都画在图里），
-// card-*.png 是 5 种卡片底板（2 倍设计尺寸 240x150，卡片本体 204x112 居中，对应设计 102x56）
-const M_X0=44,M_DX=116,M_CW=102,M_CH=56;
+  hudPass(hudTop,0,on?[UI.mode,S.rogue?RG.stage+'/'+(RG.score+S.score):S.lv,curTip(),bossF().toFixed(3),CFG.line,S&&S.gun?1:0,SET?1:0,PRESS&&PRESS.in?PRESS.x+','+PRESS.y:'',save.coins|0,S.supply?S.supply.length:0,S.gun?S.gun.left+targets().length+'/'+Math.max(0,S.gun.hp):targets().length,S.rogue?RG.hp:'',S.score,S.tm?Math.ceil(S.tm/60):0].join('|'):'-',()=>{if(on){ST();hudT0();hudT1()}});
+  hudPass(hudBot,DY+G,bot?[UI.mode,S.ammo.join(),S.sel,S.state,S.gun?S.gun.lv:-1,save.coins|0,PRESS&&PRESS.in?PRESS.x+','+PRESS.y:''].join('|'):'-',()=>{if(bot)hudB()})}
+// ---------- 选关页：赤霞藤梯（无限关，沿巨藤一直往上爬；不分页） ----------
+// 参考 design/infinite-tree/concept-1.html：左侧巨型藤干 + 晚霞/落日/温室骨架，关卡节点顺着藤蔓往上无限延伸
+let TREE=null;const T_STEP=110;
 function drawMenu(){
   BTN=[];
-  // 背景分三段画：顶部温室+标题钉在顶上，底部肉鸽按钮+残垣钉在底下，中间纯暗红纹理拉伸填满（长屏手机多出来的高度都给中间）
-  // 底部为了给关卡卡片腾出上下空间，切掉最下面一截装饰（只截不缩，画面不变形）
-  const s=540/menuBg.width, ih=menuBg.height, HEAD=306, FOOT=1284, FOOT_CUT=1606;
-  const hy=HEAD*s, fh=(FOOT_CUT-FOOT)*s, fy=SH-fh;
-  // 首页按钮画在顶图里（设计坐标中心 y=33）：整条顶图往下挪，让首页和微信胶囊同一行居中
-  const hd=Math.max(0,TB.y+TB.h/2-33);
-  // 中间暗红纹理从屏幕最上面一直铺到下方按钮，顶图压在它上面，多出来的顶边用渐隐藏住接缝
-  if(fy>hd+hy+0.5)C.drawImage(menuBg,0,HEAD,menuBg.width,FOOT-HEAD,0,0,W,fy);
-  C.drawImage(menuBg,0,0,menuBg.width,HEAD,0,hd,W,hy);
-  // 渐隐只盖顶图上沿一条（首页按钮从图顶往下 13 开始，别把它压暗）
-  const gh=Math.min(12,hd*.35);
-  if(gh>0){const g=C.createLinearGradient(0,hd,0,hd+gh);g.addColorStop(0,'rgba(82,32,32,1)');g.addColorStop(.6,'rgba(82,32,32,.55)');g.addColorStop(1,'rgba(82,32,32,0)');C.fillStyle=g;C.fillRect(0,hd,W,gh)}
-  C.drawImage(menuBg,0,FOOT,menuBg.width,FOOT_CUT-FOOT,0,fy,W,fh);
-  const open=save.stars.filter(s=>s>0).length;
-  // 关卡网格紧跟在提示条下面（中间不留大片空白），行距按剩余高度撑开或收紧，底边不压到肉鸽按钮
-  const sp=Math.max(58,Math.min(86,(fy-12-(hd+hy+16)-64)/7)),cy0=hd+hy+16+32;
-  const cyOf=r=>cy0+r*sp;
-  const mrr=(x,y,w,h,r)=>{r=Math.min(r,w/2,h/2);C.beginPath();C.moveTo(x+r,y);C.lineTo(x+w-r,y);C.quadraticCurveTo(x+w,y,x+w,y+r);C.lineTo(x+w,y+h-r);C.quadraticCurveTo(x+w,y+h,x+w-r,y+h);C.lineTo(x+r,y+h);C.quadraticCurveTo(x,y+h,x,y+h-r);C.lineTo(x,y+r);C.quadraticCurveTo(x,y,x+r,y);C.closePath()};
-  const mlock=(x,y,s,col)=>{C.save();C.strokeStyle=col;C.lineWidth=Math.max(1.3,s*.2);C.lineCap='round';
-    C.beginPath();C.arc(x,y-s*.2,s*.31,Math.PI,0);C.stroke();
-    C.beginPath();C.moveTo(x-s*.31,y-s*.2);C.lineTo(x-s*.31,y-s*.02);C.moveTo(x+s*.31,y-s*.2);C.lineTo(x+s*.31,y-s*.02);C.stroke();
-    mrr(x-s*.5,y-s*.06,s,s*.64,s*.14);C.fillStyle=col;C.fill();
-    C.beginPath();C.arc(x,y+s*.18,s*.11,0,7);C.fillStyle='#3a302c';C.fill();C.restore()};
-  const star=(cx,cy,r,f,st)=>{C.beginPath();for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,rr=i%2?r*.46:r,px=cx+Math.cos(a)*rr,py=cy+Math.sin(a)*rr;i?C.lineTo(px,py):C.moveTo(px,py)}C.closePath();C.fillStyle=f;C.fill();if(st){C.strokeStyle=st;C.lineWidth=1;C.lineJoin='round';C.stroke()}};
-  const stars3=(cx,cy,n,on,onS,off,offS)=>{for(let q=0;q<3;q++){const on0=q<n;star(cx+(q-1)*13.5,cy,5.1,on0?on:off,on0?onS:offS)}};
-  const PC='#b8c77c',PE='rgba(36,18,14,.62)';
-  // 绿色连接线：第 1→2、3→4、5→6、7→8 行从右边绕，2→3、4→5、6→7 行从左边绕
-  const path=(pts,r)=>{C.beginPath();C.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<pts.length-1;i++){const p=pts[i],a=pts[i-1],b=pts[i+1],l1=Math.hypot(p[0]-a[0],p[1]-a[1])||1,l2=Math.hypot(b[0]-p[0],b[1]-p[1])||1,rr=Math.min(r,l1/2,l2/2);C.lineTo(p[0]+(a[0]-p[0])/l1*rr,p[1]+(a[1]-p[1])/l1*rr);C.quadraticCurveTo(p[0],p[1],p[0]+(b[0]-p[0])/l2*rr,p[1]+(b[1]-p[1])/l2*rr)}const e=pts[pts.length-1];C.lineTo(e[0],e[1]);C.lineCap='round';C.lineJoin='round';C.strokeStyle=PE;C.lineWidth=7.2;C.stroke();C.strokeStyle=PC;C.lineWidth=4.4;C.stroke()};
-  const xl=M_X0,xr=M_X0+3*M_DX+M_CW;
-  for(let r=0;r<6;r++){const a=cyOf(r),b=cyOf(r+1);
-    if(r%2===0)path([[xr,a],[510,a],[510,b],[xr,b]],15);else path([[xl,a],[30,a],[30,b],[xl,b]],15)}
-  // 第 7 行最右（28 关）→ 第 8 行第 2 格（BOSS 30 关）：从右边绕下去，横着穿过空着的那两格
-  {const a=cyOf(6),b=cyOf(7),xe=M_X0+M_DX+M_CW;path([[xr,a],[510,a],[510,b],[xe,b]],15)}
-  // 第 8 行第 1 格（29 关）左边往下的小尾巴，通向底部肉鸽入口
-  path([[xl,cyOf(7)],[30,cyOf(7)],[30,fy-12],[54,fy+4]],14);
-  // 同一行相邻两关之间的小箭头（都朝右）
-  const arr=(cx,cy)=>{const h=5.4,w=5.2;C.beginPath();C.moveTo(cx-w-1,cy-1.6);C.lineTo(cx+.2,cy-1.6);C.lineTo(cx+.2,cy-h);C.lineTo(cx+w+1.2,cy);C.lineTo(cx+.2,cy+h);C.lineTo(cx+.2,cy+1.6);C.lineTo(cx-w-1,cy+1.6);C.closePath();C.lineJoin='round';C.strokeStyle=PE;C.lineWidth=2.2;C.stroke();C.fillStyle=PC;C.fill()};
-  for(let i=0;i<29;i++){const r=i>>2,c=i&3;if(c<3&&((i+1)>>2)===r)arr(M_X0+c*M_DX+M_CW/2+M_DX/2,cyOf(r))}
-  // 关卡卡片。素材是 240x150 的 2 倍图，卡片本体离画布中心略有偏差（按透明像素外框量出来）：
-  // [本体中心 x, 本体中心 y, 设计尺寸 / 像素] 把本体对齐到格子中心，框比设计稿放大一点，里面上下留出空隙
-  const ART={'card-normal':[121.5,69,.62],'card-current':[121.5,75,.58],'card-locked':[119,69,.62],'card-boss':[119,70.5,.60],'card-boss-locked':[120,72,.58]};
-  LV.forEach((l,i)=>{
-    const row=i>>2,col=i&3,cx=M_X0+col*M_DX+M_CW/2,cy=cyOf(row),bank=save.stars[i]||0;
-    const lock=i>open,cur=i===open&&i<LV.length,st=bank,boss=!!l.boss;
-    const bx=cx-M_CW/2-4,by=cy-M_CH/2-4,bw=M_CW+8,bh=M_CH+8;
-    if(!lock)BTN.push({x:bx,y:by,w:bw,h:bh,fn:()=>startLevel(i),oy:0});
-    const pr=!lock&&pressed(bx,by,bw,bh);
-    const want=boss?(lock?'card-boss-locked':'card-boss'):(lock?'card-locked':(cur?'card-current':'card-normal'));
-    const fb=menuArt[boss?'card-boss':'card-normal']?(boss?'card-boss':'card-normal'):(menuArt['card-normal']?'card-normal':'');
-    const key=menuArt[want]?want:fb, img=key?menuArt[key]:null, art=ART[key]||ART['card-normal'];
-    C.save();if(pr)C.translate(2.5,3.5);
-    // 当前关卡：金色卡片底板 + 外面一圈暖金色光晕（不再用会挡住上一行的三角箭头）
-    if(cur){C.shadowColor='rgba(255,186,60,.9)';C.shadowBlur=13*SCL}
-    if(img)C.drawImage(img,cx-art[0]*art[2],cy-art[1]*art[2],240*art[2],150*art[2]);
-    else{C.fillStyle=lock?'#4a3a36':boss?'#6e1a1c':'#e6cfa0';C.fillRect(cx-M_CW/2,cy-M_CH/2,M_CW,M_CH)}
-    C.shadowBlur=0;C.shadowColor='rgba(0,0,0,0)'
-    if(!boss&&!lock){
-      label(String(i+1),cx,cy-6,21,'#2a160f');
-      label(l.name,cx,cy+10.5,l.name.length>=4?12:13.5,'#2a160f');
-      stars3(cx,cy+21.5,st,'#a61c1c','#420b0b','rgba(60,28,12,.1)','rgba(80,42,20,.55)');
-    } else if(!boss){
-      label(String(i+1),cx,cy-8.5,20,'#d6cfc2',2.5);
-      C.font='700 13px '+FONT;const nw=C.measureText(l.name).width,tw=9+4+nw,s0=cx-tw/2;
-      mlock(s0+4.5,cy+3.5,9.5,'#d0c8ba');
-      label(l.name,s0+13+nw/2,cy+8,13,'#c8c0b3',2.5);
-      label('未解锁',cx,cy+23,11.5,'#a59d91',2);
-    } else if(!lock){
-      C.save();C.font='italic 700 16px '+FONT;C.textAlign='center';C.lineJoin='round';C.lineWidth=3;C.strokeStyle='#3a0908';C.strokeText('BOSS',cx,cy-10);C.fillStyle='#ffd35a';C.fillText('BOSS',cx,cy-10);C.restore();
-      label(l.name,cx,cy+9.5,15.5,'#fff3da',3);
-      stars3(cx,cy+21.5,st,'#ffd45a','#7a3a06','rgba(255,205,90,.12)','rgba(255,205,90,.45)');
-    } else {
-      C.save();C.font='italic 700 15px '+FONT;C.textAlign='center';C.lineJoin='round';C.lineWidth=2.5;C.strokeStyle='#2a0808';C.strokeText('BOSS',cx,cy-10);C.fillStyle='#e2b877';C.fillText('BOSS',cx,cy-10);C.restore();
-      C.font='700 14.5px '+FONT;const nw=C.measureText(l.name).width,tw=10+4+nw,s0=cx-tw/2;
-      mlock(s0+5,cy+4,10,'#cfc6b8');
-      label(l.name,s0+15+nw/2,cy+8.5,14.5,'#c6beb0',2.5);
-      label('未解锁',cx,cy+23,11.5,'#a59d91',2);
-    }
-    C.restore();
-  });
-  // 底部肉鸽大按钮（图里画好了，这里只登记点击区域和按下反馈）
-  const rx=58,ry=fy+3,rw=424,rh=90;
-  BTN.push({x:rx,y:ry,w:rw,h:rh,fn:rgStart,oy:0});
-  if(pressed(rx,ry,rw,rh)){mrr(58,fy+3,424,90,22);C.fillStyle='rgba(20,8,6,.22)';C.fill()}
-  // 左上角返回首页按钮（图里画好了，跟着顶图下移到和胶囊同一行）
-  const hx=13,hy2=13+hd,hw=118,hh=40;
-  BTN.push({x:hx,y:hy2,w:hw,h:hh,fn:home,oy:0});
-  if(pressed(hx,hy2,hw,hh)){mrr(13,13+hd,118,40,12);C.fillStyle='rgba(20,8,6,.22)';C.fill()}
-  // 军械库入口：放在胶囊下面靠右（和标题同一行，不挡标题）；金币与肉鸽最佳纪录放首页下面
-  const gy=TB.y+TB.h+8;
-  btn(W-14-92,gy,92,34,'军械库','#e2c98f',openShop,INK);
-  label('金币 '+(save.coins|0)+(stockN()?'  库存 '+stockN():''),15,gy+22,15,'#ffe14a',4,'left');
-  if(save.rg)label('肉鸽最佳：第 '+save.rg+' 波',15,gy+43,14,'#ffe14a',4,'left');
+  const open=save.stars.filter(s=>s>0).length,cur=open+1;
+  if(!TREE)TREE={cam:open*T_STEP,tgt:open*T_STEP,drag:null,vis:[]};
+  if(!TREE.drag){TREE.cam+=(TREE.tgt-TREE.cam)*.23;if(Math.abs(TREE.tgt-TREE.cam)<.2)TREE.cam=TREE.tgt}
+  const cam=TREE.cam,baseY=SH*.5,STEP=T_STEP,base=baseY+cam+60;
+  const ink='#29151d',gold='#ffe28b',LC=['#963729','#db6427','#ada334','#66752c'];
+  C.save();C.lineCap='round';C.lineJoin='round';
+  const rr=(x,y,w,h,r)=>{r=Math.min(r,w/2,h/2);C.beginPath();C.moveTo(x+r,y);C.lineTo(x+w-r,y);C.quadraticCurveTo(x+w,y,x+w,y+r);C.lineTo(x+w,y+h-r);C.quadraticCurveTo(x+w,y+h,x+w-r,y+h);C.lineTo(x+r,y+h);C.quadraticCurveTo(x,y+h,x,y+h-r);C.lineTo(x,y+r);C.quadraticCurveTo(x,y,x+r,y);C.closePath()};
+  const tl=(t,x,y,n,col,st)=>{C.font='700 '+n+'px '+FONT;C.textAlign='center';C.textBaseline='middle';if(st){C.lineJoin='round';C.lineWidth=st;C.strokeStyle=ink;C.strokeText(t,x,y)}C.fillStyle=col;C.fillText(t,x,y)};
+  const TA=treeArt||{};
+  // ---- 晚霞天空（优先用切图 bg_sky.png，没加载到才现画） ----
+  if(TA.bg_sky)C.drawImage(TA.bg_sky,0,0,W,SH);
+  else{
+    const g=C.createLinearGradient(0,0,0,SH);g.addColorStop(0,'#2c0f22');g.addColorStop(.16,'#5a1a30');g.addColorStop(.36,'#c83f2a');g.addColorStop(.54,'#ffbe58');g.addColorStop(.72,'#e86432');g.addColorStop(.9,'#6e1f28');g.addColorStop(1,'#231019');C.fillStyle=g;C.fillRect(0,0,W,SH);
+    const sunX=420,sunY=Math.max(210,SH*.27);
+    const rg=C.createRadialGradient(sunX,sunY,0,sunX,sunY,225);rg.addColorStop(0,'rgba(255,236,150,.8)');rg.addColorStop(.45,'rgba(255,205,90,.28)');rg.addColorStop(1,'rgba(255,205,90,0)');C.fillStyle=rg;C.fillRect(sunX-230,sunY-230,460,460);
+    C.beginPath();C.arc(sunX,sunY,64,0,7);C.fillStyle='#fff3a9';C.fill();
+    const r0=lvRng(4242);for(let i=0;i<36;i++){C.beginPath();C.ellipse(r0()*W,sunY-140+r0()*400,28+r0()*110,2+r0()*9,0,0,7);C.fillStyle='rgba(255,229,164,.15)';C.fill()}
+    C.strokeStyle='rgba(83,24,39,.45)';C.lineWidth=5;
+    for(let i=0;i<6;i++){C.beginPath();C.moveTo(-30,SH*.42+i*72);C.quadraticCurveTo(300,SH*.12+i*82,590,SH*.34+i*58);C.stroke()}
+    C.strokeStyle='rgba(83,24,39,.32)';C.lineWidth=4;
+    for(let i=0;i<11;i++){C.beginPath();C.moveTo(260,SH*.04);C.lineTo(i*54,SH*.78);C.stroke()}
+  }
+  const LMAP={'#963729':'leaf_a','#db6427':'leaf_b','#ada334':'leaf_c','#66752c':'leaf_d'};
+  const leafDraw=(x,y,a,z,col)=>{const im=TA[LMAP[col]||'']||TA.leaf_a;
+    if(im){C.save();C.translate(x,y);C.rotate(a);C.scale(z,z);C.drawImage(im,-8,-42,96,72);C.restore();return}
+    C.save();C.translate(x,y);C.rotate(a);C.scale(z,z);
+    C.beginPath();C.moveTo(0,0);C.quadraticCurveTo(6,-27,38,-21);C.lineTo(33,-16);C.quadraticCurveTo(59,-24,80,-9);C.quadraticCurveTo(61,-6,53,7);C.lineTo(51,3);C.quadraticCurveTo(28,24,0,0);C.closePath();C.fillStyle=col;C.fill();
+    C.beginPath();C.moveTo(0,0);C.quadraticCurveTo(24,14,73,-9);C.quadraticCurveTo(46,27,0,0);C.closePath();C.fillStyle='rgba(35,14,40,.4)';C.fill();
+    C.beginPath();C.moveTo(2,0);C.quadraticCurveTo(31,-9,66,-10);C.moveTo(22,-5);C.lineTo(31,-16);C.moveTo(36,-7);C.lineTo(48,3);C.moveTo(11,-12);C.quadraticCurveTo(22,-20,33,-19);C.strokeStyle='rgba(255,223,139,.55)';C.lineWidth=1.8;C.stroke();C.restore()};
+  {const r0=lvRng(919);for(let i=0;i<18;i++){const x=r0()*W,y=SH*.5+r0()*SH*.45;C.save();C.translate(x,y);C.rotate((r0()-.5)*.9);for(let j=-2;j<=2;j++){leafDraw(0,0,j*.5,(.7+r0()*.5)*.55,'rgba(23,15,32,.18)')}C.restore()}}
+  // ---- 巨藤树干（循环分段，跟着镜头走） ----
+  const trunkAt=(cx,top,w,h,k)=>{if(top>SH+20||top+h<-20)return;const r0=lvRng(778+k*97),q=w/2,cols=['#733627','#563127','#43233a','#462333'];
+    C.fillStyle='#382028';C.fillRect(cx-q,top,w,h);
+    for(let i=0;i<14;i++){const l=cx-q+i*w/14,bw=w/13,u=(r0()-.5)*44;
+      C.beginPath();C.moveTo(l,top-3);C.quadraticCurveTo(l+u,top+h*.5,l,top+h+6);C.lineTo(l+bw,top+h+6);C.quadraticCurveTo(l+bw+u,top+h*.5,l+bw,top-3);C.closePath();C.fillStyle=cols[i%4];C.fill();C.strokeStyle=ink;C.lineWidth=2;C.stroke();
+      C.beginPath();C.moveTo(l+2,top-3);C.quadraticCurveTo(l+u+2,top+h*.5,l+2,top+h+6);C.strokeStyle=i%3?'rgba(185,91,54,.4)':'rgba(255,182,78,.5)';C.lineWidth=2+r0()*3;C.stroke();
+      for(let j=0;j<5;j++){const yy=top+r0()*h;C.beginPath();C.moveTo(l+4,yy);C.lineTo(l+2,yy+18);C.strokeStyle='rgba(23,15,32,.4)';C.lineWidth=1+r0()*3;C.stroke()}}};
+  for(let k=Math.floor((base-SH)/960)-1;k<=Math.ceil(base/960)+1;k++){if(TA.trunk)C.drawImage(TA.trunk,-36,base-(k+1)*960,176,960);else trunkAt(52,base-(k+1)*960,176,960,k)}
+  // ---- 藤蔓与关卡节点 ----
+  const point=n=>[255+133*Math.sin(n*1.24),baseY+cam-(n-1)*STEP];
+  const lo=Math.max(1,Math.floor((baseY+cam-SH-160)/STEP)+1),hi=Math.max(lo+1,Math.ceil((baseY+cam+120)/STEP));
+  const qcable=(x0,y0,cx,cy,x1,y1,w,color,lit)=>{C.beginPath();C.moveTo(x0,y0);C.quadraticCurveTo(cx,cy,x1,y1);
+    C.strokeStyle=ink;C.lineWidth=w+5;C.stroke();C.strokeStyle=color;C.lineWidth=w;C.stroke();C.strokeStyle=lit;C.lineWidth=w*.32;C.stroke()};
+  const spray=(x,y,a,z,r0)=>{for(let i=-2;i<=2;i++)leafDraw(x,y,a+i*.54,z*(.6+r0()*.6),LC[Math.floor(r0()*4)])};
+  for(let n=lo;n<=hi;n++){
+    const [x,y]=point(n),a=66+44*Math.sin(n*.85),b=66+44*Math.sin((n+1)*.85),r0=lvRng(100+n*391);
+    // 左侧攀爬的绿藤（连接第 n 关到第 n+1 关）
+    qcable(a,y,a+42*Math.cos(n*.85),y-55,b,y-STEP,38,'#526320','#9b9d33');
+    // 伸向关卡节点的棕色枝条
+    qcable(a,y+52,x-65,y+72,x,y,17,'#64351e','#be742d');
+    spray(a,y,.15,.93,r0);leafDraw(x-37,y+38,2.65,.85,LC[Math.floor(r0()*4)]);
+  }
+  // 树根起点
+  if(base<SH+150){if(TA.root)C.drawImage(TA.root,0,base-50,480,150);else for(let i=-4;i<=4;i++)qcable(62,base-100,270,base,270+i*82,base+89,42,'#723422','#ba6630');
+    tl('树 根 · 起 点',270,base+58,20,gold,6)}
+  // 关卡节点（从高到低画，当前关在最上面）
+  TREE.vis=[];
+  const bud=()=>{
+    for(let i=0;i<10;i++){C.save();C.rotate(i*Math.PI/5);
+      const g=C.createLinearGradient(0,-73,0,-24);g.addColorStop(0,'#ffae41');g.addColorStop(.5,'#d62a22');g.addColorStop(1,'#76112f');
+      C.beginPath();C.moveTo(-19,-26);C.quadraticCurveTo(-30,-52,0,-73);C.quadraticCurveTo(26,-47,19,-24);C.closePath();C.fillStyle=g;C.fill();C.strokeStyle=ink;C.lineWidth=2.5;C.stroke();
+      C.beginPath();C.moveTo(-15,-37);C.quadraticCurveTo(-15,-56,0,-68);C.lineTo(-5,-45);C.closePath();C.fillStyle='rgba(255,220,109,.75)';C.fill();C.restore()}
+    C.beginPath();C.arc(0,0,44,0,7);C.fillStyle='#801930';C.fill();C.strokeStyle=ink;C.lineWidth=4;C.stroke();
+    C.beginPath();C.moveTo(-34,-10);C.quadraticCurveTo(0,-45,34,-10);C.quadraticCurveTo(0,18,-34,-10);C.closePath();C.fillStyle='#ffd355';C.fill();
+    C.beginPath();C.ellipse(0,-11,7,14,0,0,7);C.fillStyle=ink;C.fill();C.beginPath();C.arc(4,-17,3,0,7);C.fillStyle='#fff';C.fill()};
+  const badge=n=>{
+    const [x,y]=point(n);if(y<-100||y>SH+100)return;
+    const boss=n%10===0,now=n===cur,done=n<=open;
+    TREE.vis.push([n,x,y,boss?58:48]);
+    C.save();C.translate(x,y);
+    if(now){
+      if(TA.node_glow)C.drawImage(TA.node_glow,-120,-120,240,240);
+      else{const rg=C.createRadialGradient(0,0,0,0,0,112);rg.addColorStop(0,'rgba(255,220,66,.9)');rg.addColorStop(1,'rgba(255,220,66,0)');C.fillStyle=rg;C.fillRect(-112,-112,224,224);
+        C.shadowColor='#ffcf38';C.shadowBlur=26;C.beginPath();C.arc(0,0,56,0,7);C.fillStyle='#ffbb23';C.fill();C.strokeStyle='#ffffa7';C.lineWidth=3;C.stroke();C.shadowBlur=0;C.shadowColor='rgba(0,0,0,0)';
+        for(let i=0;i<12;i++){C.save();C.rotate(i*Math.PI/6);C.beginPath();C.moveTo(-3,-60);C.lineTo(0,-70);C.lineTo(3,-60);C.closePath();C.fillStyle=gold;C.fill();C.restore()}}}
+    if(boss){if(TA.boss_bud)C.drawImage(TA.boss_bud,-90,-90,180,180);else bud();tl(String(n),0,17,30,'#fff8bc',4)}
+    else{const im=(done||now)?TA.node_empty:TA.node_locked;
+      if(im){const size=84*(now?1.25:1)/.92;C.drawImage(im,-size/2,-size/2,size,size)}
+      else{const a=now?45:36;
+        C.beginPath();C.arc(0,4,a+3,0,7);C.fillStyle='#602c20';C.fill();C.strokeStyle=ink;C.lineWidth=4;C.stroke();
+        const grd=C.createLinearGradient(0,-a,0,a);
+        if(done||now){grd.addColorStop(0,'#fffbc7');grd.addColorStop(.55,'#ffcd6a');grd.addColorStop(1,'#da812e')}else{grd.addColorStop(0,'#70504b');grd.addColorStop(.55,'#372535');grd.addColorStop(1,'#27182b')}
+        C.beginPath();C.arc(0,0,a,0,7);C.fillStyle=grd;C.fill();C.strokeStyle=done||now?'#fff1a0':'#a37a5e';C.lineWidth=3;C.stroke();
+        C.beginPath();C.arc(0,0,a-5,0,7);C.strokeStyle=done||now?'#ad5624':'#291922';C.lineWidth=2;C.stroke()}
+      tl(String(n),0,0,now?41:31,done||now?'#551e17':'#d5bda5',0)}
+    if(!now){const ix=boss?-43:-28,iy=boss?-34:-24,bim=done?TA.badge_check:TA.badge_lock;
+      if(bim)C.drawImage(bim,ix-16,iy-16,32,32);
+      else{C.save();C.translate(ix,iy);
+        C.beginPath();C.arc(0,0,13,0,7);C.fillStyle=done?'#68832c':'#35202a';C.fill();C.strokeStyle=done?'#ffef9d':'#947465';C.lineWidth=2;C.stroke();
+        if(done){C.beginPath();C.moveTo(-6,0);C.lineTo(-1,5);C.lineTo(7,-5);C.strokeStyle='#ffffc1';C.lineWidth=4;C.stroke()}
+        else{C.beginPath();C.moveTo(-5,-1);C.lineTo(-5,-4);C.arc(0,-4,5,Math.PI,0);C.lineTo(5,-1);C.strokeStyle='#caa987';C.lineWidth=2;C.stroke();C.fillStyle='#caa987';C.fillRect(-6,-1,12,9)}
+        C.restore()}}
+    {const lv1=levelAt(n-1),waves=lv1.waves||1,t=boss?'BOSS':(now?'挑战 · ':'')+waves+'波';
+     const w=boss?47:now?53:30,ry=boss?45:now?42:33;
+     const tc=(done||now||boss)?'#fff3af':'#c7aa92';
+     const rim=boss?TA.ribbon_boss:now?TA.ribbon_current:TA.ribbon_normal;
+     if(rim){const rw=boss?120:now?130:112,rh=boss?34:now?34:32;C.drawImage(rim,-rw/2,ry-rh/2,rw,rh)}
+     else{const sw=boss?'#ac1c1c':now?'#a12c12':'#391e23',stc=(done||now||boss)?gold:'#77534a';
+       C.save();C.translate(0,ry);C.beginPath();C.moveTo(-w,-12);C.lineTo(w,-12);C.lineTo(w-4,0);C.lineTo(w,12);C.lineTo(-w,12);C.lineTo(-w+4,0);C.closePath();C.fillStyle=sw;C.fill();C.strokeStyle=stc;C.lineWidth=2;C.stroke();C.restore()}
+     tl(t,0,ry+1,boss?18:15,tc,0)}
+    C.restore()};
+  for(let n=hi;n>=lo;n--)badge(n);
+  // 光尘
+  {const r0=lvRng(884);for(let i=0;i<70;i++){const x=r0()*W,y=(r0()*SH+cam*.6)%SH;C.beginPath();C.arc(x,y,1+r0()*1.4,0,7);C.fillStyle='rgba(255,246,171,.55)';C.fill()}}
+  // 顶部/底部的叶子装饰
+  {const r0=lvRng(1234);for(let i=0;i<8;i++){const x=i%2?530:10,y=60+i*22;spray(x,y,x>270?2.6:.6,1-i*.055,r0)}}
+  // ---- 顶部渐隐 + 固定顶栏 ----
+  {const tg=C.createLinearGradient(0,0,0,TB.y+TB.h+78);tg.addColorStop(0,'rgba(22,15,32,.96)');tg.addColorStop(.72,'rgba(32,18,28,.7)');tg.addColorStop(1,'rgba(32,18,28,0)');C.fillStyle=tg;C.fillRect(0,0,W,TB.y+TB.h+78)}
+  const tbtn=(x,y,w,h,txt,kind,fn)=>{BTN.push({x,y,w,h,fn,oy:UOY});const pr=pressed(x,y,w,h),dy=pr?2.5:0;
+    rr(x,y+3,w,h,Math.min(12,h/2));C.fillStyle='rgba(40,17,26,.6)';C.fill();
+    rr(x,y+dy,w,h,Math.min(12,h/2));
+    if(kind==='cream'){const g=C.createLinearGradient(0,y,0,y+h);g.addColorStop(0,'#fff2be');g.addColorStop(1,'#d79850');C.fillStyle=g;C.fill();C.strokeStyle='#462016';C.lineWidth=2.2;C.stroke()}
+    else{C.fillStyle='rgba(64,30,32,.92)';C.fill();C.strokeStyle='#c98a50';C.lineWidth=1.8;C.stroke()}
+    tl(txt,x+w/2,y+h/2+dy+1,Math.min(16,h*.42),kind==='cream'?'#492417':'#ffdc88',0)};
+  tbtn(14,TB.y,92,TB.h,'‹ 首页','cream',home);
+  tbtn(TB.r-98,TB.y,98,TB.h,'军械库','cream',openShop);
+  // 中间金币胶囊
+  {const ms='金币 '+(save.coins|0);C.font='700 15px '+FONT;const tw=C.measureText(ms).width,pw=Math.max(126,tw+54),mx=W/2-pw/2,my=TB.y,mh=TB.h;
+   rr(mx,my,pw,mh,mh/2);C.fillStyle='rgba(52,27,32,.95)';C.fill();C.strokeStyle='#c98a50';C.lineWidth=1.8;C.stroke();
+   const cx=mx+18,cy=my+mh/2;C.beginPath();C.arc(cx,cy,10.5,0,7);C.fillStyle='#e59325';C.fill();C.strokeStyle='#ffdb57';C.lineWidth=2;C.stroke();
+   tl('✦',cx,cy+1,12,'#fff29a',0);
+   C.font='700 15px '+FONT;C.textAlign='left';C.textBaseline='middle';C.fillStyle='#ffe5a0';C.fillText(ms,mx+34,my+mh/2+1)}
+  if(TA.title_star){const sy=TB.y+TB.h+24;C.drawImage(TA.title_star,W/2-92,sy-13,26,26);C.drawImage(TA.title_star,W/2+66,sy-13,26,26);tl('赤霞藤梯',W/2,sy,21,'#fff1b0',5)}
+  else tl('✦   赤霞藤梯   ✦',W/2,TB.y+TB.h+24,21,'#fff1b0',5);
+  tl('已通关 '+open+' 关'+(save.rg?' · 肉鸽第 '+save.rg+' 波':''),W/2,TB.y+TB.h+45,12.5,'#ffe9b0',3);
+  // 画面底部轻微压暗，右下「当前」按钮：回到当前关卡位置
+  {const bgd=C.createLinearGradient(0,SH-90,0,SH);bgd.addColorStop(0,'rgba(24,10,18,0)');bgd.addColorStop(1,'rgba(24,10,18,.65)');C.fillStyle=bgd;C.fillRect(0,SH-90,W,90);
+   const pw=128,ph=34,px=W-14-pw,py=SH-16-ph;
+   tbtn(px,py,pw,ph,'◎ 当前 · '+cur,'dark',()=>{TREE.tgt=Math.max(0,open*T_STEP)},{});
+  }
+  C.restore();
 }
 // ---------- 过关爆金币：金币从屏幕中间哒哒哒地喷出来，弹几下再嗖地飞进「本局金币」计数 ----------
 function mkCoinBurst(gain){return {gain:Math.max(0,gain|0),shown:0,spawned:0,total:Math.max(26,Math.min(44,20+Math.round((gain||0)/6))),wait:2,coins:[],done:false,alt:0,pulse:0}}
@@ -1692,15 +1826,15 @@ function drawChestStage(){
 }
 
 function drawUI(){C=ctx;ST();BTN=[];const CY=DY/2;
-  if(!NATIVE&&topOn())hudT0();
+  if(!NATIVE){if(S&&UI.mode!=='shop'&&!((UI.mode==='home'||UI.mode==='about')&&homeBg))hudB();ST();if(topOn())hudT0()}
   // 首页：背景图由 Game.ts 加载后通过 setHomeBg 传进来；图还没到（或加载失败）就用停住的第一关场景垫底
   if(UI.mode==='home'){homeBg?cover(homeBg):dim(.5);BTN=[];ST(CY);const T=performance.now()/1000,open=save.stars.filter(s=>s>0).length,stars=save.stars.reduce((a,v)=>a+(v||0),0);
     if(homeLogo){const lw=470,lh=lw*homeLogo.height/homeLogo.width,z=1+Math.sin(T*2)*.012;C.save();C.translate(W/2,268);C.rotate(-.035+Math.sin(T*1.5)*.01);C.scale(z,z);C.shadowColor='rgba(0,0,0,.55)';C.shadowBlur=22*SCL;C.shadowOffsetY=8*SCL;C.drawImage(homeLogo,-lw/2,-lh/2,lw,lh);C.restore()}
     else {C.save();C.translate(W/2,310);C.rotate(-.04+Math.sin(T*1.5)*.012);label('植物来了',0,0,84,'#e0602a',14);C.restore()}
     label('外星植物入侵 · 守住最后一道防线',W/2,homeLogo?376:362,18,LITE,5);
-    btn(W/2-150,448,300,60,'开始游戏','#c22a2a',menu,LITE);
-    btn(W/2-150,516,300,54,'关于我们',PAPER,()=>{UI={mode:'about'};track('page',{p:'about'})});
-    label('已通关 '+open+' / '+LV.length+'    ★ '+stars,W/2,650,15,'#f2d23a',4);
+    btn(W/2-150,444,300,58,'开始游戏','#c22a2a',menu,LITE);
+    btn(W/2-150,522,300,54,'关于我们',PAPER,()=>{UI={mode:'about'};track('page',{p:'about'})});
+    label('已通关 '+open+' 关    ★ '+stars,W/2,650,15,'#f2d23a',4);
     if(save.rg)label('肉鸽最佳 第 '+save.rg+' 波',W/2,674,14,'#f2d23a',4);
     label(CORP+(host.version?'  v'+host.version:''),W/2,940+CY,14,LITE,4)}
   else if(UI.mode==='shop'){dim(.9);ST(CY);BTN=[];if(UI.msgT>0)UI.msgT-=1/60;if(UI.buyT>0)UI.buyT-=1/60;if(UI.errT>0)UI.errT-=1/60;if(UI.deltaT>0)UI.deltaT-=1/60;
@@ -1735,12 +1869,16 @@ function drawUI(){C=ctx;ST();BTN=[];const CY=DY/2;
     ABOUT.forEach((t,i)=>label(t,W/2,268+i*27,i===0?20:16,i===0||t===EMAIL?'#b3261e':INK));
     btn(W/2-170,730,160,52,UI.copied?'已复制':'复制邮箱','#77787f',()=>{try{navigator.clipboard.writeText(EMAIL);UI.copied=1}catch(e){}},LITE);btn(W/2+10,730,160,52,'返回','#c22a2a',home,LITE)}
   else if(UI.mode==='menu'){if(menuBg){drawMenu();return;}dim(.9);BTN=[];btn(12,TB.y,70,TB.h,'首页',PAPER,home);btn(TB.r-86,TB.y,86,TB.h,'军械库','#d9a441',openShop,INK);ST(CY);label('植物来了',W/2,118,44,'#e0602a',8);label('第 1 关按住连发 · 其余关卡拖拽发射 · 点弹药栏换弹',W/2,156,15,LITE);label('金币 '+(save.coins|0)+(stockN()?'   库存 '+stockN():''),W-18,86,17,'#f2d23a',5,'right');
-    const open=save.stars.filter(s=>s>0).length,bw=118,bh=60,gap=7,x0=(W-bw*4-gap*3)/2,y0=176;
-    LV.forEach((l,i)=>{const x=x0+(i%4)*(bw+gap),y=y0+(i>>2)*(bh+gap),lock=i>open,st=save.stars[i]||0;
+    const open=save.stars.filter(s=>s>0).length,maxPage=Math.floor(open/LV_PER);if(menuPage>maxPage)menuPage=maxPage;if(menuPage<0)menuPage=0;
+    const start=menuPage*LV_PER,bw=118,bh=60,gap=7,x0=(W-bw*4-gap*3)/2,y0=176;
+    for(let n=0;n<LV_PER;n++){const i=start+n,l=levelAt(i),x=x0+(n%4)*(bw+gap),y=y0+(n>>2)*(bh+gap),lock=i>open,st=save.stars[i]||0;
       const o=face(x,y,bw,bh,i+40,lock?(l.boss?'#5a2630':'#3a2626'):l.boss?'#f0a8b8':PAPER),cx=x+bw/2+o[0],ty=y+o[1];
       label(l.boss?'BOSS':String(i+1),cx,ty+21,l.boss?16:18,lock?'#8a7070':l.boss?'#b3261e':INK);label(l.name,cx,ty+37,12,lock?'#8a7070':INK);
       label(lock?'未解锁':'★'.repeat(st)+'☆'.repeat(3-st),cx,ty+53,12,lock?'#8a7070':'#b3261e');
-      if(!lock)BTN.push({x,y,w:bw,h:bh,fn:()=>startLevel(i),oy:UOY})});
+      if(!lock)BTN.push({x,y,w:bw,h:bh,fn:()=>startLevel(i),oy:UOY})}
+    btn(W/2-150,394,110,40,'◀ 上页',menuPage>0?'#e2c98f':'#6a5a50',()=>{if(menuPage>0)menuPage--},menuPage>0?INK:LITE);
+    btn(W/2+40,394,110,40,'下页 ▶',menuPage<maxPage?'#e2c98f':'#6a5a50',()=>{if(menuPage<maxPage)menuPage++},menuPage<maxPage?INK:LITE);
+    label('第 '+(menuPage+1)+' 页 · 关卡 '+(start+1)+'-'+(start+LV_PER),W/2,458,15,LITE,4);
     btn(W/2-160,724,320,60,'肉鸽突袭 · 无尽虫潮','#c22a2a',rgStart,LITE);label('每波打完三选一强化，每 10 波一个 Boss',W/2,810,14,LITE);if(save.rg)label('最佳纪录：第 '+save.rg+' 波',W/2,832,15,'#f2d23a')}
   else if(UI.mode==='pick'){UI.t+=1/60;dim(Math.min(.86,UI.t*2.2));ST(CY);BTN=[];if(UI.t<.5)return;
     label(UI.left?'被突破 '+UI.left+' 株':'完美清场！耐久 +3',W/2,196,42,UI.left?'#e0602a':'#f2d23a',8);
@@ -1752,8 +1890,8 @@ function drawUI(){C=ctx;ST();BTN=[];const CY=DY/2;
     btn(W/2-170,494,160,52,'返回','#77787f',home,LITE);btn(W/2+10,494,160,52,'再来一局','#c22a2a',rgStart,LITE);shareBtn(W/2-170,562,340,'晒一晒战绩')}
   else if(UI.mode==='result'&&UI.win&&UI.stage==='chest'){drawChestStage();}
   else if(UI.mode==='result'){UI.t+=1/60;dim(Math.min(.88,UI.t*2.2));ST(CY);BTN=[];if(UI.win&&!UI.cburst)UI.cburst=mkCoinBurst(S.coinGain|0);if(UI.t<.45)return;
-    const last=S.lv===LV.length-1,cy=380;
-    if(UI.win){label(last?'全部通关！':'过关！',W/2,cy,46,'#e0602a',8);
+    const cy=380;
+    if(UI.win){label('过关！',W/2,cy,46,'#e0602a',8);
       for(let i=0;i<3;i++)label('★',W/2+(i-1)*62,cy+78,54,i<UI.st?'#f2d23a':'#4a2a2a',6);
       label('得分 '+S.score+(S.gun?'   防线剩余 '+UI.left:'   剩余导弹 '+UI.left+' 枚'),W/2,cy+120,17,LITE);
       {const cb=UI.cburst,shown=cb?cb.shown:(S.coinGain|0),gt='本局金币 +'+shown+(UI.used?'   · 补给弹 -'+UI.used:'');
@@ -1761,7 +1899,7 @@ function drawUI(){C=ctx;ST();BTN=[];const CY=DY/2;
        else{if(cb){C.font='700 15px '+FONT;const gw=C.measureText(gt).width;coinIcon(W/2-gw/2-13,cy+139,7)}
        label(gt,W/2,cy+144,15+(cb&&cb.pulse?cb.pulse*.5:0),'#f2d23a',4)}}
       btn(W/2-170,cy+160,160,52,'再打一次','#77787f',()=>startLevel(S.lv),LITE);
-      last?btn(W/2+10,cy+160,160,52,'关卡','#c22a2a',menu,LITE):btn(W/2+10,cy+160,160,52,'下一关','#c22a2a',()=>startLevel(S.lv+1),LITE);shareBtn(W/2-170,cy+228,340,'分享给好友 · 炫耀一下')}
+      btn(W/2+10,cy+160,160,52,'下一关','#c22a2a',()=>startLevel(S.lv+1),LITE);shareBtn(W/2-170,cy+228,340,'分享给好友 · 炫耀一下')}
     else{label(S.gun?'防线失守':'导弹打光了',W/2,cy,44,'#e0602a',8);label(S.gun?'炮台被冲垮了，按住别松手，再来一次':'还有 '+UI.n+' 株植物没消灭，换个打法试试',W/2,cy+56,17,LITE);
       label('本局金币 +'+(S.coinGain|0)+(UI.used?'   · 补给弹未扣除':''),W/2,cy+82,15,'#f2d23a',4);
       btn(W/2-170,cy+100,160,52,'关卡','#77787f',menu,LITE);btn(W/2+10,cy+100,160,52,'重来','#c22a2a',()=>startLevel(S.lv),LITE);shareBtn(W/2-170,cy+168,340,'找好友帮忙过关')}if(UI.win&&UI.cburst)coinFxStep(UI.cburst,cy);}}
@@ -1776,7 +1914,7 @@ function drawSet(){ST();BTN=[];dim(.6);ST(DY/2);wrect(60,270,W-120,420,95);ink(P
   // 退出：普通关卡回选关，肉鸽回首页
   btn(W/2-170,606,160,52,'退出','#77787f',()=>{const r=S&&S.rogue;SET=null;r?home():menu()},LITE);
   btn(W/2+10,606,160,52,'关闭','#c22a2a',()=>{SET=null},LITE)}
-function uiTap(x,y){for(let i=BTN.length-1;i>=0;i--){const b=BTN[i],yy=y-(b.oy||0);if(x>=b.x&&x<=b.x+b.w&&yy>=b.y&&yy<=b.y+b.h){if(b.slide){SET.drag=b;slideTo(x);return true}if(b.fn){sfx('click');PRESS={x:b.x,y:b.y,w:b.w,h:b.h,oy:b.oy,fn:b.fn,in:true}}return true}}return !!SET||UI.mode!=='play'}
+function uiTap(x,y){for(let i=BTN.length-1;i>=0;i--){const b=BTN[i],yy=y-(b.oy||0);if(x>=b.x&&x<=b.x+b.w&&yy>=b.y&&yy<=b.y+b.h){if(b.slide){SET.drag=b;slideTo(x);return true}if(b.fn){sfx('click');PRESS={x:b.x,y:b.y,w:b.w,h:b.h,oy:b.oy,fn:b.fn,in:true}}return true}}return !!SET}
 function slideTo(x){const b=SET.drag;CFG[b.slide]=Math.round(Math.max(0,Math.min(1,(x-b.x0)/(b.x1-b.x0)))*20)/20;saveCfg()}
 let lastSig='',dirty=1;
 // 原生渲染：金币飞的时候主画布整个冻住（只画一次），只有 NAT4 的原生精灵在动，手机就不卡了。
@@ -1813,7 +1951,7 @@ function holdTick(kind){
   if(cf.spawned>=cf.total&&cf.coins.length===0&&cf.endT==null)cf.endT=popDt;
   if(cf.textT>0){const pl=cf.pulse?cf.pulse*.012:0,pop=hEaseBack(hClamp(cf.textT/12));pushChestLbl(cf,pop*(1+pl),G.txtX,G.walletY)}
 }
-function draw(){const sig=UI.mode+'|'+(UI.copied||'')+'|'+save.stars.join()+'|'+(save.rg||0)+'|'+(homeBg?1:0)+'|'+(SET?1:0)+JSON.stringify(CFG)+'|'+(save.coins|0)+'|'+stockN()+'|'+(menuBg?1:0)+Object.keys(menuArt).length;
+function draw(){const sig=UI.mode+'|'+(UI.copied||'')+'|'+save.stars.join()+'|'+(save.rg||0)+'|'+(homeBg?1:0)+'|'+(SET?1:0)+JSON.stringify(CFG)+'|'+(save.coins|0)+'|'+stockN()+'|'+(menuBg?1:0)+Object.keys(menuArt).length+'|'+(UI.mode==='menu'&&menuBg&&TREE?Math.round(TREE.cam*100):'');
   if((UI.mode==='menu'||UI.mode==='about')&&sig===lastSig&&!dirty){CVF=0;return false}
   const hk=holdKind();
   if(hk&&lastHold===hk){lastSig=sig;dirty=0;CVU=0;CVF=1;holdTick(hk);return true}
@@ -1854,7 +1992,7 @@ return {step,draw,down,move,up,cancel,bg,
   cfg:()=>CFG,
   // 顶栏/底栏小画布（v = 版本号，变了就要重新上传）；顶栏在屏幕最上面，底栏贴着屏幕底边
   hudTop,hudBot,
-  nat:()=>NAT,nat2:()=>NAT2,nat3:()=>NAT3,nat4:()=>NAT4,rec:()=>REC,dot:DOT,sq:SQ,splR(){const r=SPD;SPD=null;return r},jgpu:JGPU,stamps(){const r=STP;STP=[];return r},warmed(){const r=WARM;WARM=[];return r},splClr(){const r=SPCLR;SPCLR=0;return r},cvDirty:()=>CVF?2:CVU,splN:()=>SPN,shk:()=>SHK,spl:SPL,splV:()=>splV,sprGen:()=>sprGen,DY,inBattle:()=>UI.mode==='play'&&!!S&&!S.over,setHomeBg(img){homeBg=img},setMenuBg(img){menuBg=img;dirty=1},setMenuArt(k,img){menuArt[k]=img;dirty=1},setChestArt(k,img){chestArt[k]=img;dirty=1},shareInfo,shareCard,setHomeLogo(img){homeLogo=img},
+  nat:()=>NAT,nat2:()=>NAT2,nat3:()=>NAT3,nat4:()=>NAT4,rec:()=>REC,dot:DOT,sq:SQ,splR(){const r=SPD;SPD=null;return r},jgpu:JGPU,stamps(){const r=STP;STP=[];return r},warmed(){const r=WARM;WARM=[];return r},splClr(){const r=SPCLR;SPCLR=0;return r},cvDirty:()=>CVF?2:CVU,splN:()=>SPN,shk:()=>SHK,spl:SPL,splV:()=>splV,sprGen:()=>sprGen,DY,inBattle:()=>UI.mode==='play'&&!!S&&!S.over,setHomeBg(img){homeBg=img},setMenuBg(img){menuBg=img;dirty=1},setMenuArt(k,img){menuArt[k]=img;dirty=1},setTreeArt(k,img){treeArt[k]=img;dirty=1},setChestArt(k,img){chestArt[k]=img;dirty=1},shareInfo,shareCard,setHomeLogo(img){homeLogo=img},
   // 云存档拉回来后和本地合并：每关星数、肉鸽最佳都取大的，谁换手机都不丢。返回合并后的存档（拿去回传云端）
   mergeSave(r){
     if(r&&typeof r==='object'){
@@ -1875,5 +2013,5 @@ return {step,draw,down,move,up,cancel,bg,
     return save;
   },
   // 调试/自动测试用
-  debug:{get S(){return S},WK,sim,aimCtx,get RG(){return RG},rgStart,rgPick,rgOffer,UPG,startLevel,buyAmmo,grantCoins,getSave:()=>save,SHOP,COIN,finish,get UI(){return UI},load,fire,tap,tick,down,LV,TG,targets,bodies,set noSave(v){noSave=v},OX,OY,VK,PMAX}};
+  debug:{get S(){return S},get TREE(){return TREE},WK,sim,aimCtx,hurt,get RG(){return RG},rgStart,rgPick,rgOffer,UPG,startLevel,buyAmmo,grantCoins,getSave:()=>save,SHOP,COIN,finish,get UI(){return UI},load,fire,tap,tick,down,LV,TG,targets,bodies,set noSave(v){noSave=v},OX,OY,VK,PMAX}};
 }

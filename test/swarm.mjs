@@ -44,5 +44,5 @@ for (const m of readFileSync(new URL('../assets/scripts/GameCore.ts', import.met
   for (const n of [m[1], m[2]]) if (n) assert.ok(existsSync(new URL(`../assets/resources/sfx/${n}.mp3`, import.meta.url)), '缺音效文件：' + n);
 
 // 别的关卡不受影响
-T.load(1); assert.ok(!T.S.gun && T.S.ammo.length === 3 && T.targets().length > 0);
+T.load(1); assert.ok(!T.S.gun && T.S.ammo.length === 1 && T.targets().length > 0);
 console.log('ok');
