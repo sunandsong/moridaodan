@@ -21,7 +21,7 @@ const H = 960;
 const MOBILE_SCALE = 1;
 const SCALE = sys.isMobile ? MOBILE_SCALE : 2;
 /** 版本号：显示在首页公司名后面。每次上传微信前改成这次的版本号 */
-const VERSION = '1.0.64';
+const VERSION = '1.0.65';
 /** 左上角显示帧率和每帧耗时（查卡顿用），正式发布前改成 false */
 const SHOW_FPS = false;
 /** 汁液图层用显卡画（RenderTexture 印章）。手机上如果汁液显示不对，改成 false 退回 2D 画布 + 上传的老办法 */
@@ -207,16 +207,7 @@ export class Game extends Component {
                 this.game.setChestArt(key, img.data);
             });
         }
-        // 选关页：assets/resources/level-select/ 下的背景（bg）和 5 张卡片底板（card-*）
-        // 按资源表里的路径逐个加载（ImageAsset 的 name 在构建后是空的，不能拿 name 当 key）
-        for (const info of resources.getDirWithPath('level-select', ImageAsset)) {
-            const key = info.path.split('/').pop()!;
-            resources.load(info.path, ImageAsset, (err, img) => {
-                if (err) { console.warn('[zwll] 选关页素材加载失败', info.path, err); return; }
-                if (key === 'bg') this.game.setMenuBg(img.data);
-                else this.game.setMenuArt(key, img.data);
-            });
-        }
+        // 选关页已改为「赤霞藤梯」，旧的 level-select 背景/卡片不再加载，节省主包体积
         // 赤霞藤梯切图：assets/resources/tree-menu/ 下的天空、树干、叶子、节点、Boss 花苞等
         for (const info of resources.getDirWithPath('tree-menu', ImageAsset)) {
             const key = info.path.split('/').pop()!;
