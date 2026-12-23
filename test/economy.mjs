@@ -62,18 +62,18 @@ assert.equal(save.coins, 10, '金币不足时不应扣钱');
 console.log('购买（库存不封顶）+ 金币不足拦截：ok');
 
 // 3) 补给弹自动带入 Boss 关（每关最多带 4 枚）；失败/退出不扣，过关才扣
-d.startLevel(9);
+d.startLevel(4);
 assert.equal(d.S.supply.length, 4);
-assert.equal(d.S.ammo.length, d.LV[9].ammo.length + 4);
+assert.equal(d.S.ammo.length, d.LV[4].ammo.length + 4);
 assert.deepEqual(d.S.ammo.slice(-4), ['sugar', 'sugar', 'sugar', 'sugar']);
 d.finish(false);
 assert.equal(save.stock.sugar, 5, '失败不应扣补给弹');
-d.startLevel(9);
+d.startLevel(4);
 assert.equal(d.S.supply.length, 4, '重来时应重新带入同样的补给弹');
 d.finish(true);
 assert.equal(save.stock.sugar, 1, '过关后应扣除带入的 4 枚补给弹，库存多出来的保留');
 assert.equal(d.UI.used, 4);
-assert.ok(save.stars[9] > 0, '过关应记录星星');
+assert.ok(save.stars[4] > 0, '过关应记录星星');
 console.log('补给弹：带入 → 失败不扣 → 过关扣除：ok');
 
 // 4) 钱包云同步：walletAt 新的一份覆盖旧的，旧云存档不能把已花掉的金币带回来

@@ -124,44 +124,52 @@ const LV=[
  {name:'一窝端',time:45,...EZ,f:k=>{const t=k.pile(410,G,6,3);k.B('tnt',410,t,26,26);k.S(340,690,170);k.row(['pot','tnt','pot'],340,690)}},
  {name:'叠罗汉',time:45,elite:4,...EZ,f:k=>{k.S(380,720,250);const t=k.house(380,720,'bis','cooker',70);k.row(['bud','tnt','bud'],380,t);k.T('pot',288,720);k.T('pot',472,720)}},
  {name:'火烧图腾',time:45,elite:4,...EZ,f:k=>{k.S(380,690,250);k.T('cactus',347,690);k.T('cactus',413,690);k.B('oil',380,690,24,32);k.T('pod',380,609);k.T('thorn',380,575);k.T('shroom',296,690);k.T('shroom',464,690)}},
- {name:'三连炮',time:45,elite:3,...EZ,f:k=>{for(const [x,y] of [[440,740],[360,640],[280,540]]){k.S(x,y,150);k.row(['pot','tnt','pot'],x,y)}}},
+ {name:'虚空之母',time:60,boss:1,pop:1,ammo:['sugar','chili','sugar','guided','melon','sugar','drill','guided'],f:k=>{k.boss(1);k.pile(300,G,3,2)}},
  {name:'堆成山',time:45,elite:3,waves:2,...EZ,f:k=>{const t=k.pile(392,G,7,4);k.B('tnt',392,t,26,26);k.S(392,640,150);k.row(['pot','tnt','pot'],392,640)}},
  {name:'独木桥',time:45,elite:3,waves:2,...EZ,f:k=>{k.S(375,720,310);const t=k.house(300,720,'bis','pot');k.house(450,720,'bis','pot');k.B('tnt',375,720,26,26);k.B('tnt',375,694,26,26);k.T('pod',375,t);k.row(['bud','tnt','bud'],375,t-34);k.Sp('heal',375,590)}},
  {name:'连环爆',time:45,elite:3,waves:2,...EZ,f:k=>{k.S(385,710,300);const t=k.house(300,710,'bis','cactus');k.house(470,710,'ice','shroom');k.B('tnt',385,710,26,26);k.B('tnt',300,t,26,26);k.T('bud',470,t);k.S(385,545,120);k.row(['bud','oil','bud'],385,545);k.Sp('ward',385,560)}},
  {name:'满堂彩',time:45,elite:3,waves:2,...EZ,f:k=>{const t=k.pile(405,G,7,4);k.B('tnt',405,t,26,26);k.S(300,700,210);k.C(208,700);k.C(392,700);k.B('tnt',392,636,26,26);const q=k.pile(300,700,4,3);k.B('tnt',300,q,26,26);k.S(340,530,160);k.row(['pot','oil','pot'],340,530);k.Sp('heal',300,610);k.Sp('ward',405,610)}},
- {name:'虚空之母',boss:1,pop:1,ammo:['sugar','chili','sugar','guided','melon','sugar','drill','guided'],f:k=>{k.boss(1);k.pile(300,G,3,2)}},
+ {name:'巨兽踏境',boss:1,swarm:160,gun:{cd0:48,cd1:18,n0:5,n1:9,fly0:1.72,fly1:1.05,spdUp:.025,pot:.52,thorn:.72,hpMul:1.6,wk:{hp:4200,v:.11,rv:.19,iv:1.2,spawn:95,rspawn:58,add:4,radd:5,cap:17,wv:2,sacT:105}},pop:1,ammo:[],f:k=>{}},
  {name:'大扫除',time:45,elite:3,waves:2,...EZ,f:k=>{const t=k.pile(392,G,7,4);k.B('tnt',392,t,26,26);k.S(260,640,170);const a=k.house(260,640,'bis','cooker',70);k.B('tnt',330,640,26,26);k.row(['bud','tnt','bud'],260,a);k.S(390,520,150);k.row(['cactus','tnt','cactus'],390,520);k.Sp('ward',330,565)}},
  {name:'新兵训练',time:45,elite:3,waves:2,ammo:['sugar'],f:k=>{k.S(380,640,130);k.house(380,640,'bis','pot');k.Sp('heal',290,595)}},
  {name:'双子哨所',time:45,elite:3,waves:2,ammo:['sugar'],f:k=>{k.S(400,690,120);k.house(400,690,'bis','pot');k.S(210,470,120);k.house(210,470,'ice','cactus');k.Sp('ward',305,560)}},
  {name:'二层岗楼',time:45,elite:3,waves:2,ammo:['sugar'],f:k=>{k.S(360,570,140);const t=k.house(360,570,'bis','pot');k.house(360,t,'ice','thorn');k.Sp('heal',270,520)}},
- {name:'悬空掩体',time:45,elite:3,waves:2,ammo:['sugar'],f:k=>{k.S(330,705,170);k.S(385,600,150);k.house(375,600,'bis','pot');k.B('tnt',444,600,26,26);k.S(170,420,110);k.house(170,420,'ice','pot');k.Sp('ward',270,520)}},
+ {name:'猩红之母',time:60,boss:2,pop:1,ammo:['sugar','frost','sugar','guided','melon','fire','drill','chili','sugar'],f:k=>{k.boss(2);k.pile(300,G,3,2)}},
  {name:'前沿三哨',time:45,elite:3,waves:2,ammo:['sugar'],f:k=>{k.S(420,700,120);k.house(420,700,'ice','pot');k.S(250,520,120);k.house(250,520,'ice','cactus');k.S(420,340,120);k.house(420,340,'ice','thorn');k.Sp('heal',335,520)}},
  {name:'钢筋碉堡',time:45,elite:3,waves:2,ammo:['sugar'],f:k=>{k.S(370,560,170);const t=k.house(360,560,'cho','cooker',70);k.T('pot',360,t);k.B('tnt',436,560,26,26);k.Sp('ward',290,560)}},
  {name:'瞭望高塔',time:45,elite:3,waves:2,ammo:['sugar'],f:k=>{k.S(380,720,170);let t=k.house(370,720,'bis','cooker',70);t=k.house(370,t,'bis','shroom',70);k.house(370,t,'ice','thorn',70);k.B('tnt',446,720,26,26);k.Sp('heal',290,620);k.Sp('ward',460,620)}},
  {name:'总攻',time:45,elite:3,waves:2,ammo:['sugar'],f:k=>{k.S(425,730,150);k.house(425,730,'cho','shroom',70);k.S(275,540,170);const t=k.house(265,540,'bis','cooker',70);k.house(265,t,'bis','pot',70);k.B('tnt',342,540,26,26);k.S(420,330,130);k.house(420,330,'ice','pot');k.Sp('heal',330,600);k.Sp('ward',300,420)}},
- {name:'猩红之母',boss:2,pop:1,ammo:['sugar','frost','sugar','guided','melon','fire','drill','chili','sugar'],f:k=>{k.boss(2);k.pile(300,G,3,2)}},
+ {name:'巨兽狂潮',boss:1,swarm:175,gun:{cd0:46,cd1:17,n0:5,n1:10,fly0:1.78,fly1:1.05,spdUp:.028,pot:.55,thorn:.7,hpMul:1.7,wk:{hp:5200,v:.115,rv:.2,iv:1.22,spawn:88,rspawn:54,add:4,radd:5,cap:18,wv:2,sacT:100}},pop:1,ammo:[],f:k=>{}},
  {name:'野火',time:45,elite:3,waves:2,ammo:['sugar'],f:k=>{k.S(380,640,150);k.house(380,640,'bis','vine');k.S(210,450,110);k.house(210,450,'ice','cactus');k.Sp('heal',295,560)}},
  {name:'大嘴花',time:45,elite:3,waves:2,ammo:['sugar'],f:k=>{k.S(390,600,130);k.T('maw',390,600);k.S(230,420,120);k.house(230,420,'ice','pot');k.Sp('ward',300,520)}},
  {name:'孢子雨',time:45,elite:3,waves:2,ammo:['sugar'],f:k=>{k.S(385,650,210);k.T('spore',385,650);k.S(215,440,120);k.T('cactus',182,440);k.T('cactus',248,440);k.T('pod',215,359);k.T('thorn',215,325);k.Sp('heal',300,540);k.Sp('ward',300,420)}},
  {name:'寄生藤',time:45,elite:3,waves:2,ammo:['sugar'],f:k=>{k.S(410,670,150);k.house(410,670,'bis','cooker',70);k.S(300,480,130);k.house(300,480,'bis','pot');k.S(170,560,80);k.root(170,560);k.Sp('heal',350,560)}},
- {name:'钻地',time:45,elite:3,waves:2,ammo:['sugar'],f:k=>{k.S(390,640,170);k.house(390,640,'arm','cooker',70);k.S(230,430,140);k.house(230,430,'arm','pot',70);k.Sp('ward',310,520)}},
+ {name:'深渊之母',time:60,boss:3,pop:1,ammo:['melon','frost','sugar','guided','melon','fire','drill','chili','sugar','guided'],f:k=>{k.boss(3);k.pile(300,G,3,2)}},
  {name:'速冻',time:45,elite:3,waves:2,ammo:['sugar'],f:k=>{k.S(400,680,140);k.house(400,680,'arm','cooker',70);k.S(240,470,140);k.house(240,470,'arm','pot',70);k.Sp('heal',320,560);k.Sp('ward',320,400)}},
  {name:'千斤坠',time:45,elite:2,waves:3,ammo:['sugar'],f:k=>{k.Wl(400,300,130,14);k.Wt(400,307,70);k.S(400,640,150);k.B('arm',360,640,14,64);k.B('arm',440,640,14,64);k.T('vine',400,640);k.S(215,500,150);k.house(200,500,'bis','cooker',70);k.B('oil',273,500,24,32);k.Sp('heal',300,450);k.Sp('ward',310,600)}},
  {name:'机关城',time:45,elite:2,waves:2,ammo:['sugar'],f:k=>{k.S(420,700,150);k.Wl(420,622,150,14);k.Wl(488,665,14,70);k.T('pot',430,700);k.Gt(336,664,14,72,74,260);k.S(232,430,120);k.T('pot',232,430);k.Wl(172,388,14,84);k.Wl(226,349,122,14);k.P(352,385,90,1.45);k.Sp('heal',320,540);k.Sp('ward',380,700)}},
  {name:'决战前夜',time:45,elite:2,waves:3,ammo:['sugar'],f:k=>{k.S(400,700,170);k.house(400,700,'arm','vine',70);k.S(230,480,170);k.house(230,480,'bis','cooker',70);k.B('oil',300,480,24,32);k.S(420,400,120);k.T('maw',420,400);k.Sp('heal',320,560);k.Sp('ward',320,420)}},
- {name:'深渊之母',boss:3,pop:1,ammo:['melon','frost','sugar','guided','melon','fire','drill','chili','sugar','guided'],f:k=>{k.boss(3);k.pile(300,G,3,2)}},
+ {name:'巨兽之王',boss:1,swarm:190,gun:{cd0:44,cd1:16,n0:6,n1:10,fly0:1.84,fly1:1.08,spdUp:.03,pot:.58,thorn:.68,hpMul:1.8,wk:{hp:6200,v:.12,rv:.21,iv:1.25,spawn:80,rspawn:50,add:5,radd:6,cap:20,wv:3,sacT:95}},pop:1,ammo:[],f:k=>{}},
 ];
 
 // ---------- 无限关卡：前 30 关手工设计，第 31 关起按关卡号稳定生成（同一关每次进来布局一样） ----------
 const INF_NAMES=['藤蔓回廊','钢铁花房','孢子裂谷','熔岩苗圃','暗影温室','荆棘堡垒','腐蚀洼地','疯狂果园','虫巢前线','钢铁森林'];
 function lvRng(seed){let s=(Math.imul(seed,9301)+49297)>>>0;return()=>{s=(Math.imul(s,1103515245)+12345)>>>0;return s/4294967296}}
 function genLevel(i){
-  const d=i-30;
-  if(i%10===9){
+  const d=i-30,N=i+1;
+  // 每 10 关：机枪关 + 裂地巨兽玩法（和第一关同款，强度随 Boss 序号递增）
+  if(N%10===0){
+    const no=Math.floor((i-39)/10)+1,names=['无尽巨兽','熔岩巨兽','钢铁巨兽','暗影巨兽'];
+    const swarm=190+Math.min(60,no*10),hpMul=1.8+Math.min(.6,no*.06);
+    const wk={hp:6500+(no-1)*1200,v:.12,rv:.21,iv:1.25,spawn:Math.max(55,80-no*3),rspawn:Math.max(35,50-no*2),add:5,radd:6,cap:Math.min(24,20+Math.floor(no/3)),wv:Math.min(6,3+Math.floor(no/2)),sacT:Math.max(75,95-no*2)};
+    return {name:names[(no-1)%names.length],boss:1,pop:1,swarm,ammo:[],gun:{cd0:Math.max(36,44-no),cd1:Math.max(12,16-no),n0:6,n1:10,fly0:1.84+Math.min(.25,no*.015),fly1:1.08,spdUp:.03+Math.min(.015,no*.002),pot:.58,thorn:.68,hpMul,wk},f:k=>{}};
+  }
+  // 每 5 关（非 10 的倍数）：现在这种导弹 + 虚空之母 Boss 玩法
+  if(N%5===0){
     const tier=(Math.floor(i/10)%3)+1,pool=['sugar','chili','guided','melon','frost','fire','drill','guided','sugar'];
     const n=Math.min(14,9+Math.floor(d/15)),ammo=[];for(let j=0;j<n;j++)ammo.push(pool[(j+Math.floor(i/10))%pool.length]);
-    return {name:'无尽之母 · '+tier,boss:1,pop:1,ammo,f:kk=>{
-      const bn=Math.floor((i-39)/10)+1;   // 第 40 关起第几只无限 Boss
+    const bn=Math.floor((i-24)/10)+1;   // 第 35 关起第几只无限虚空 Boss
+    return {name:'无尽之母 · '+tier,time:60,boss:1,pop:1,ammo,f:kk=>{
       if(d>=6)kk.Sp('heal',180,430);if(d>=18)kk.Sp('ward',470,520);
       kk.boss(tier,(bn-1)*50);kk.pile(300,G,3+Math.min(2,Math.floor(d/25)),2,'bud');
       if(d>=5){kk.S(430,640,120);kk.row(['bud','tnt','bud'],430,640)}
@@ -224,8 +232,9 @@ function load(i,carry=[]){const lv=levelAt(i);build(lv.f,lv.ammo.concat(carry),i
     d:Object.assign({},GUNDEF,g,{wk:Object.assign({},GUNDEF.wk,wk)})}}}
 // 进入普通关卡时，把库存里的导弹全部装进弹药栏（只记在 S.supply，过关才真正从库存里扣）
 function takeSupply(i){
+  const lv0=levelAt(i);if(lv0.swarm)return[];
   // Boss 关：库存里的导弹最多带入 SHOP_MAX 枚
-  if(levelAt(i).boss){const out=[];for(const t of Object.keys(save.stock)){for(let n=save.stock[t]|0;n>0&&out.length<SHOP_MAX;n--)out.push(t);if(out.length>=SHOP_MAX)break}return out}
+  if(lv0.boss){const out=[];for(const t of Object.keys(save.stock)){for(let n=save.stock[t]|0;n>0&&out.length<SHOP_MAX;n--)out.push(t);if(out.length>=SHOP_MAX)break}return out}
   // 普通关：免费 1 发火箭弹之外，再额外带入 1 枚已购武器（优先用玩家在「我的武器」里选定的携带弹，否则自动挑特殊弹）
   if(save.carry&&(save.stock[save.carry]|0)>0)return [save.carry];
   for(const [t] of SHOP.slice().reverse())if((save.stock[t]|0)>0)return [t];
@@ -1340,7 +1349,7 @@ function drawMenu(){
     C.beginPath();C.ellipse(0,-11,7,14,0,0,7);C.fillStyle=ink;C.fill();C.beginPath();C.arc(4,-17,3,0,7);C.fillStyle='#fff';C.fill()};
   const badge=n=>{
     const [x,y]=point(n);if(y<-100||y>SH+100)return;
-    const boss=n%10===0,now=n===cur,done=n<=open;
+    const lv1=levelAt(n-1),boss=!!lv1.boss,now=n===cur,done=n<=open;
     TREE.vis.push([n,x,y,boss?58:48]);
     C.save();C.translate(x,y);
     if(now){
@@ -1365,7 +1374,7 @@ function drawMenu(){
         if(done){C.beginPath();C.moveTo(-6,0);C.lineTo(-1,5);C.lineTo(7,-5);C.strokeStyle='#ffffc1';C.lineWidth=4;C.stroke()}
         else{C.beginPath();C.moveTo(-5,-1);C.lineTo(-5,-4);C.arc(0,-4,5,Math.PI,0);C.lineTo(5,-1);C.strokeStyle='#caa987';C.lineWidth=2;C.stroke();C.fillStyle='#caa987';C.fillRect(-6,-1,12,9)}
         C.restore()}}
-    {const lv1=levelAt(n-1),waves=lv1.waves||1,t=boss?'BOSS':(now?'挑战 · ':'')+waves+'波';
+    {const waves=lv1.waves||1,t=boss?'BOSS':(now?'挑战 · ':'')+waves+'波';
      const w=boss?47:now?53:30,ry=boss?45:now?42:33;
      const tc=(done||now||boss)?'#fff3af':'#c7aa92';
      const rim=boss?TA.ribbon_boss:now?TA.ribbon_current:TA.ribbon_normal;
@@ -1387,10 +1396,14 @@ function drawMenu(){
     if(kind==='cream'){const g=C.createLinearGradient(0,y,0,y+h);g.addColorStop(0,'#fff2be');g.addColorStop(1,'#d79850');C.fillStyle=g;C.fill();C.strokeStyle='#462016';C.lineWidth=2.2;C.stroke()}
     else{C.fillStyle='rgba(64,30,32,.92)';C.fill();C.strokeStyle='#c98a50';C.lineWidth=1.8;C.stroke()}
     tl(txt,x+w/2,y+h/2+dy+1,Math.min(16,h*.42),kind==='cream'?'#492417':'#ffdc88',0)};
-  tbtn(14,TB.y,92,TB.h,'‹ 首页','cream',home);
-  // 军械库放到胶囊下面靠右，避开微信右上角胶囊
-  tbtn(W-14-92,TB.y+TB.h+8,92,34,'军械库','cream',openShop);
-  tbtn(14,TB.y+TB.h+30,94,30,'武器库 '+stockN(),'dark',openBag);
+  // 返回首页：只有后退箭头图标，不带背景按钮框
+  {const bx=10,by=TB.y,bw=48,bh=TB.h;BTN.push({x:bx,y:by,w:bw,h:bh,fn:home,oy:UOY});const pr=pressed(bx,by,bw,bh);
+   C.save();C.translate(bx+bw/2+(pr?1.5:0),by+bh/2+1+(pr?2:0));C.lineJoin='round';C.lineCap='round';
+   C.beginPath();C.moveTo(7,-11);C.lineTo(-6,0);C.lineTo(7,11);
+   C.strokeStyle=ink;C.lineWidth=8;C.stroke();C.strokeStyle='#ffe9b0';C.lineWidth=4;C.stroke();
+   C.restore()}
+  // 我的武器：放在胶囊下方靠右（避开微信右上角胶囊），里面可切换购买武器
+  tbtn(W-14-92,TB.y+TB.h+8,92,34,'我的武器','cream',openBag);
   // 中间金币胶囊
   {const ms='金币 '+(save.coins|0);C.font='700 15px '+FONT;const tw=C.measureText(ms).width,pw=Math.max(126,tw+54),mx=W/2-pw/2,my=TB.y,mh=TB.h;
    rr(mx,my,pw,mh,mh/2);C.fillStyle='rgba(52,27,32,.95)';C.fill();C.strokeStyle='#c98a50';C.lineWidth=1.8;C.stroke();
