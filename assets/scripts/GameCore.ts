@@ -668,7 +668,7 @@ const inP=(x,y)=>{const b=PRESS,yy=y-(b.oy||0);return x>=b.x&&x<=b.x+b.w&&yy>=b.
 function move(x,y){
   if(UI.mode==='menu'&&(menuBg||treeArt.bg_sky)&&TREE&&TREE.drag){const d=TREE.drag,dy=y-d.sy;d.moved=Math.max(d.moved,Math.abs(dy));
     const now=performance.now(),dt=Math.max(8,now-d.pt),vy=(y-d.py)/dt;d.v=Math.max(-3,Math.min(3,d.v*.55+vy*.45));d.py=y;d.pt=now;
-    const cap=(Math.max(save.stars.filter(s=>s>0).length,30)+120)*T_STEP;TREE.tgt=Math.max(0,Math.min(cap,d.sc+dy));TREE.cam=TREE.tgt;dirty=1;return}
+    const cap=(Math.max(save.stars.filter(s=>s>0).length,30)+120)*T_STEP;TREE.tgt=Math.max(0,Math.min(cap,d.sc+dy));dirty=1;return}
   if(PRESS){const v=inP(x,y);if(v!==PRESS.in){PRESS.in=v;dirty=1}return}if(SET){if(SET.drag){slideTo(x);dirty=1}return}y-=DY;if(S&&S.gun&&S.gun.hold)S.gun.hold={x,y};if(S&&S.drag){const d=S.drag;d.x=x;d.y=y;(d.h||(d.h=[])).push([performance.now(),x,y]);if(d.h.length>20)d.h.shift()}}
 function up(){if(PRESS){const b=PRESS;PRESS=null;dirty=1;if(b.in)b.fn();return}if(SET){SET.drag=null;return}
   if(UI.mode==='menu'&&(menuBg||treeArt.bg_sky)&&TREE&&TREE.drag){const d=TREE.drag;TREE.drag=null;dirty=1;
@@ -1279,20 +1279,25 @@ function drawHud(){const on=topOn(),bot=S&&UI.mode!=='shop'&&!((UI.mode==='home'
   hudPass(hudBot,DY+G,bot?[UI.mode,S.ammo.join(),S.sel,S.state,S.gun?S.gun.lv:-1,save.coins|0,PRESS&&PRESS.in?PRESS.x+','+PRESS.y:''].join('|'):'-',()=>{if(bot)hudB()})}
 // ---------- 选关页：赤霞藤梯（无限关，沿巨藤一直往上爬；不分页） ----------
 // 参考 design/infinite-tree/concept-1.html：左侧巨型藤干 + 晚霞/落日/温室骨架，关卡节点顺着藤蔓往上无限延伸
-let TREE=null;const T_STEP=110;
+let TREE=null;const T_STEP=110;let TCACHE=null,TART_VER=0;
 function drawMenu(){
   BTN=[];
   const open=save.stars.filter(s=>s>0).length,cur=open+1;
   if(!TREE)TREE={cam:open*T_STEP,tgt:open*T_STEP,drag:null,vis:[]};
-  if(!TREE.drag){TREE.cam+=(TREE.tgt-TREE.cam)*.23;if(Math.abs(TREE.tgt-TREE.cam)<.2)TREE.cam=TREE.tgt}
+  // 拖动时也逐帧平滑跟随手指（触控事件频率低于帧率时不会一顿一顿），松手后惯性缓缓停下
+  {const lerp=TREE.drag?.5:.18;TREE.cam+=(TREE.tgt-TREE.cam)*lerp;if(Math.abs(TREE.tgt-TREE.cam)<.2)TREE.cam=TREE.tgt}
   const cam=TREE.cam,baseY=SH*.5,STEP=T_STEP,base=baseY+cam+60;
   const ink='#29151d',gold='#ffe28b',LC=['#963729','#db6427','#ada334','#66752c'];
   C.save();C.lineCap='round';C.lineJoin='round';
   const rr=(x,y,w,h,r)=>{r=Math.min(r,w/2,h/2);C.beginPath();C.moveTo(x+r,y);C.lineTo(x+w-r,y);C.quadraticCurveTo(x+w,y,x+w,y+r);C.lineTo(x+w,y+h-r);C.quadraticCurveTo(x+w,y+h,x+w-r,y+h);C.lineTo(x+r,y+h);C.quadraticCurveTo(x,y+h,x,y+h-r);C.lineTo(x,y+r);C.quadraticCurveTo(x,y,x+r,y);C.closePath()};
   const tl=(t,x,y,n,col,st)=>{C.font='700 '+n+'px '+FONT;C.textAlign='center';C.textBaseline='middle';if(st){C.lineJoin='round';C.lineWidth=st;C.strokeStyle=ink;C.strokeText(t,x,y)}C.fillStyle=col;C.fillText(t,x,y)};
   const TA=treeArt||{};
-  // ---- 晚霞天空（优先用切图 bg_sky.png，没加载到才现画） ----
-  if(TA.bg_sky)C.drawImage(TA.bg_sky,0,0,W,SH);
+  // 离屏缓存（静态天空、顶部/底部遮罩、节点徽章），滚动时只做贴图搬运，减少每帧 Canvas 开销
+  const ckey=SH+'|'+SCL+'|'+TART_VER+'|'+TB.y+'|'+TB.h;
+  if(!TCACHE||TCACHE.key!==ckey)TCACHE={key:ckey,badges:new Map()};
+  const mkCv=(w,h,fn)=>{const cv=document.createElement('canvas');cv.width=Math.ceil(w*SCL);cv.height=Math.ceil(h*SCL);const g=cv.getContext('2d');g.scale(SCL,SCL);const o=C;C=g;try{fn()}finally{C=o}return cv};
+  // ---- 晚霞天空（优先用切图 bg_sky.jpg，缩放到屏幕尺寸后缓存） ----
+  if(TA.bg_sky){if(!TCACHE.sky)TCACHE.sky=mkCv(W,SH,()=>{C.drawImage(TA.bg_sky,0,0,W,SH)});C.drawImage(TCACHE.sky,0,0,W,SH)}
   else{
     const g=C.createLinearGradient(0,0,0,SH);g.addColorStop(0,'#2c0f22');g.addColorStop(.16,'#5a1a30');g.addColorStop(.36,'#c83f2a');g.addColorStop(.54,'#ffbe58');g.addColorStop(.72,'#e86432');g.addColorStop(.9,'#6e1f28');g.addColorStop(1,'#231019');C.fillStyle=g;C.fillRect(0,0,W,SH);
     const sunX=420,sunY=Math.max(210,SH*.27);
@@ -1326,14 +1331,27 @@ function drawMenu(){
   const qcable=(x0,y0,cx,cy,x1,y1,w,color,lit)=>{C.beginPath();C.moveTo(x0,y0);C.quadraticCurveTo(cx,cy,x1,y1);
     C.strokeStyle=ink;C.lineWidth=w+5;C.stroke();C.strokeStyle=color;C.lineWidth=w;C.stroke();C.strokeStyle=lit;C.lineWidth=w*.32;C.stroke()};
   const spray=(x,y,a,z,r0)=>{for(let i=-2;i<=2;i++)leafDraw(x,y,a+i*.54,z*(.6+r0()*.6),LC[Math.floor(r0()*4)])};
-  for(let n=lo;n<=hi;n++){
-    const [x,y]=point(n),a=66+44*Math.sin(n*.85),b=66+44*Math.sin((n+1)*.85),r0=lvRng(100+n*391);
-    // 左侧攀爬的绿藤（连接第 n 关到第 n+1 关）
-    qcable(a,y,a+42*Math.cos(n*.85),y-55,b,y-STEP,38,'#526320','#9b9d33');
-    // 伸向关卡节点的棕色枝条
-    qcable(a,y+52,x-65,y+72,x,y,17,'#64351e','#be742d');
-    spray(a,y,.15,.93,r0);leafDraw(x-37,y+38,2.65,.85,LC[Math.floor(r0()*4)]);
-  }
+  // 藤蔓、枝条、叶子按 4 关一段缓存成小图，滚动时每段只 drawImage 一次
+  const CHUNK=4,CPADT=50,CPADB=120,CH0=CHUNK*STEP+CPADT+CPADB;
+  if(!TCACHE.chunks)TCACHE.chunks=new Map();
+  const chunkCv=k=>{
+    let cv=TCACHE.chunks.get(k);if(cv)return cv;
+    const n0=k*CHUNK+1,n1=n0+CHUNK-1,tmp=[];
+    for(let n=n0;n<=n1;n++)tmp.push(n);
+    cv=mkCv(W,CH0,()=>{
+      for(const n of tmp){
+        const x=255+133*Math.sin(n*1.24),ly=(CHUNK-(n-n0))*STEP+CPADT,a=66+44*Math.sin(n*.85),b=66+44*Math.sin((n+1)*.85),r0=lvRng(100+n*391);
+        qcable(a,ly,a+42*Math.cos(n*.85),ly-55,b,ly-STEP,38,'#526320','#9b9d33');
+        qcable(a,ly+52,x-65,ly+72,x,ly,17,'#64351e','#be742d');
+        spray(a,ly,.15,.93,r0);leafDraw(x-37,ly+38,2.65,.85,LC[Math.floor(r0()*4)]);
+      }
+    });
+    TCACHE.chunks.set(k,cv);if(TCACHE.chunks.size>5)TCACHE.chunks.delete(TCACHE.chunks.keys().next().value);
+    return cv;
+  };
+  {const k0=Math.floor((lo-1)/CHUNK),k1=Math.floor((hi-1)/CHUNK)+1;
+   for(let k=k0;k<=k1;k++){const n0=k*CHUNK+1,topY=baseY+cam-(n0-1)*STEP-CHUNK*STEP-CPADT;
+     if(topY>SH+10||topY+CH0<-10)continue;C.drawImage(chunkCv(k),0,topY,W,CH0)}}
   // 树根起点
   if(base<SH+150){if(TA.root)C.drawImage(TA.root,0,base-50,480,150);else for(let i=-4;i<=4;i++)qcable(62,base-100,270,base,270+i*82,base+89,42,'#723422','#ba6630');
     tl('树 根 · 起 点',270,base+58,20,gold,6)}
@@ -1347,11 +1365,8 @@ function drawMenu(){
     C.beginPath();C.arc(0,0,44,0,7);C.fillStyle='#801930';C.fill();C.strokeStyle=ink;C.lineWidth=4;C.stroke();
     C.beginPath();C.moveTo(-34,-10);C.quadraticCurveTo(0,-45,34,-10);C.quadraticCurveTo(0,18,-34,-10);C.closePath();C.fillStyle='#ffd355';C.fill();
     C.beginPath();C.ellipse(0,-11,7,14,0,0,7);C.fillStyle=ink;C.fill();C.beginPath();C.arc(4,-17,3,0,7);C.fillStyle='#fff';C.fill()};
-  const badge=n=>{
-    const [x,y]=point(n);if(y<-100||y>SH+100)return;
-    const lv1=levelAt(n-1),boss=!!lv1.boss,now=n===cur,done=n<=open;
-    TREE.vis.push([n,x,y,boss?58:48]);
-    C.save();C.translate(x,y);
+  const B_CW=260,B_CH=230,B_OX=130,B_OY=135;
+  const paintBadge=(n,lv1,boss,now,done)=>{
     if(now){
       if(TA.node_glow)C.drawImage(TA.node_glow,-120,-120,240,240);
       else{const rg=C.createRadialGradient(0,0,0,0,0,112);rg.addColorStop(0,'rgba(255,220,66,.9)');rg.addColorStop(1,'rgba(255,220,66,0)');C.fillStyle=rg;C.fillRect(-112,-112,224,224);
@@ -1381,15 +1396,24 @@ function drawMenu(){
      if(rim){const rw=boss?120:now?130:112,rh=boss?34:now?34:32;C.drawImage(rim,-rw/2,ry-rh/2,rw,rh)}
      else{const sw=boss?'#ac1c1c':now?'#a12c12':'#391e23',stc=(done||now||boss)?gold:'#77534a';
        C.save();C.translate(0,ry);C.beginPath();C.moveTo(-w,-12);C.lineTo(w,-12);C.lineTo(w-4,0);C.lineTo(w,12);C.lineTo(-w,12);C.lineTo(-w+4,0);C.closePath();C.fillStyle=sw;C.fill();C.strokeStyle=stc;C.lineWidth=2;C.stroke();C.restore()}
-     tl(t,0,ry+1,boss?18:15,tc,0)}
-    C.restore()};
+     tl(t,0,ry+1,boss?18:15,tc,0)}};
+  const badge=n=>{
+    const [x,y]=point(n);if(y<-120||y>SH+120)return;
+    const lv1=levelAt(n-1),boss=!!lv1.boss,now=n===cur,done=n<=open;
+    TREE.vis.push([n,x,y,boss?58:48]);
+    const key=n+'|'+(now?2:done?1:0);
+    let cv=TCACHE.badges.get(key);
+    if(!cv){cv=mkCv(B_CW,B_CH,()=>{C.translate(B_OX,B_OY);paintBadge(n,lv1,boss,now,done)});TCACHE.badges.set(key,cv);if(TCACHE.badges.size>20){TCACHE.badges.delete(TCACHE.badges.keys().next().value)}}
+    C.drawImage(cv,x-B_OX,y-B_OY,B_CW,B_CH);
+  };
   for(let n=hi;n>=lo;n--)badge(n);
   // 光尘
   {const r0=lvRng(884);for(let i=0;i<70;i++){const x=r0()*W,y=(r0()*SH+cam*.6)%SH;C.beginPath();C.arc(x,y,1+r0()*1.4,0,7);C.fillStyle='rgba(255,246,171,.55)';C.fill()}}
-  // 顶部/底部的叶子装饰
-  {const r0=lvRng(1234);for(let i=0;i<8;i++){const x=i%2?530:10,y=60+i*22;spray(x,y,x>270?2.6:.6,1-i*.055,r0)}}
-  // ---- 顶部渐隐 + 固定顶栏 ----
-  {const tg=C.createLinearGradient(0,0,0,TB.y+TB.h+78);tg.addColorStop(0,'rgba(22,15,32,.96)');tg.addColorStop(.72,'rgba(32,18,28,.7)');tg.addColorStop(1,'rgba(32,18,28,0)');C.fillStyle=tg;C.fillRect(0,0,W,TB.y+TB.h+78)}
+  // ---- 顶部叶子装饰 + 渐隐（缓存成一条静态图） ----
+  {const TOPH=Math.min(SH,Math.ceil(226));
+   if(!TCACHE.top)TCACHE.top=mkCv(W,TOPH,()=>{const r0=lvRng(1234);for(let i=0;i<8;i++){const x=i%2?530:10,y=60+i*22;spray(x,y,x>270?2.6:.6,1-i*.055,r0)}
+     const tg=C.createLinearGradient(0,0,0,TB.y+TB.h+78);tg.addColorStop(0,'rgba(22,15,32,.96)');tg.addColorStop(.72,'rgba(32,18,28,.7)');tg.addColorStop(1,'rgba(32,18,28,0)');C.fillStyle=tg;C.fillRect(0,0,W,TB.y+TB.h+78)});
+   C.drawImage(TCACHE.top,0,0,W,TOPH)}
   const tbtn=(x,y,w,h,txt,kind,fn)=>{BTN.push({x,y,w,h,fn,oy:UOY});const pr=pressed(x,y,w,h),dy=pr?2.5:0;
     rr(x,y+3,w,h,Math.min(12,h/2));C.fillStyle='rgba(40,17,26,.6)';C.fill();
     rr(x,y+dy,w,h,Math.min(12,h/2));
@@ -1413,8 +1437,9 @@ function drawMenu(){
   if(TA.title_star){const sy=TB.y+TB.h+24;C.drawImage(TA.title_star,W/2-92,sy-13,26,26);C.drawImage(TA.title_star,W/2+66,sy-13,26,26);tl('赤霞藤梯',W/2,sy,21,'#fff1b0',5)}
   else tl('✦   赤霞藤梯   ✦',W/2,TB.y+TB.h+24,21,'#fff1b0',5);
   tl('已通关 '+open+' 关'+(save.rg?' · 肉鸽第 '+save.rg+' 波':''),W/2,TB.y+TB.h+45,12.5,'#ffe9b0',3);
-  // 画面底部轻微压暗，右下「当前」按钮：回到当前关卡位置
-  {const bgd=C.createLinearGradient(0,SH-90,0,SH);bgd.addColorStop(0,'rgba(24,10,18,0)');bgd.addColorStop(1,'rgba(24,10,18,.65)');C.fillStyle=bgd;C.fillRect(0,SH-90,W,90);
+  // 画面底部轻微压暗（缓存），右下「当前」按钮：回到当前关卡位置
+  {if(!TCACHE.bot)TCACHE.bot=mkCv(W,90,()=>{const bgd=C.createLinearGradient(0,0,0,90);bgd.addColorStop(0,'rgba(24,10,18,0)');bgd.addColorStop(1,'rgba(24,10,18,.65)');C.fillStyle=bgd;C.fillRect(0,0,W,90)});
+   C.drawImage(TCACHE.bot,0,SH-90,W,90);
    const pw=128,ph=34,px=W-14-pw,py=SH-16-ph;
    tbtn(px,py,pw,ph,'◎ 当前 · '+cur,'dark',()=>{TREE.tgt=Math.max(0,open*T_STEP)},{});
   }
@@ -2007,7 +2032,7 @@ function holdTick(kind){
   if(cf.spawned>=cf.total&&cf.coins.length===0&&cf.endT==null)cf.endT=popDt;
   if(cf.textT>0){const pl=cf.pulse?cf.pulse*.012:0,pop=hEaseBack(hClamp(cf.textT/12));pushChestLbl(cf,pop*(1+pl),G.txtX,G.walletY)}
 }
-function draw(){const sig=UI.mode+'|'+(UI.copied||'')+'|'+save.stars.join()+'|'+(save.rg||0)+'|'+(homeBg?1:0)+'|'+(SET?1:0)+JSON.stringify(CFG)+'|'+(save.coins|0)+'|'+stockN()+'|'+(menuBg?1:0)+(treeArt.bg_sky?1:0)+Object.keys(menuArt).length+'|'+(UI.mode==='menu'&&menuBg&&TREE?Math.round(TREE.cam*100):'');
+function draw(){const sig=UI.mode+'|'+(UI.copied||'')+'|'+save.stars.join()+'|'+(save.rg||0)+'|'+(homeBg?1:0)+'|'+(SET?1:0)+JSON.stringify(CFG)+'|'+(save.coins|0)+'|'+stockN()+'|'+(menuBg?1:0)+(treeArt.bg_sky?1:0)+Object.keys(menuArt).length+'|'+(UI.mode==='menu'&&(menuBg||treeArt.bg_sky)&&TREE?Math.round(TREE.cam*100):'');
   if((UI.mode==='menu'||UI.mode==='about')&&sig===lastSig&&!dirty){CVF=0;return false}
   const hk=holdKind();
   if(hk&&lastHold===hk){lastSig=sig;dirty=0;CVU=0;CVF=1;holdTick(hk);return true}
@@ -2048,7 +2073,7 @@ return {step,draw,down,move,up,cancel,bg,
   cfg:()=>CFG,
   // 顶栏/底栏小画布（v = 版本号，变了就要重新上传）；顶栏在屏幕最上面，底栏贴着屏幕底边
   hudTop,hudBot,
-  nat:()=>NAT,nat2:()=>NAT2,nat3:()=>NAT3,nat4:()=>NAT4,rec:()=>REC,dot:DOT,sq:SQ,splR(){const r=SPD;SPD=null;return r},jgpu:JGPU,stamps(){const r=STP;STP=[];return r},warmed(){const r=WARM;WARM=[];return r},splClr(){const r=SPCLR;SPCLR=0;return r},cvDirty:()=>CVF?2:CVU,splN:()=>SPN,shk:()=>SHK,spl:SPL,splV:()=>splV,sprGen:()=>sprGen,DY,inBattle:()=>UI.mode==='play'&&!!S&&!S.over,setHomeBg(img){homeBg=img},setMenuBg(img){menuBg=img;dirty=1},setMenuArt(k,img){menuArt[k]=img;dirty=1},setTreeArt(k,img){treeArt[k]=img;dirty=1},setChestArt(k,img){chestArt[k]=img;dirty=1},shareInfo,shareCard,setHomeLogo(img){homeLogo=img},
+  nat:()=>NAT,nat2:()=>NAT2,nat3:()=>NAT3,nat4:()=>NAT4,rec:()=>REC,dot:DOT,sq:SQ,splR(){const r=SPD;SPD=null;return r},jgpu:JGPU,stamps(){const r=STP;STP=[];return r},warmed(){const r=WARM;WARM=[];return r},splClr(){const r=SPCLR;SPCLR=0;return r},cvDirty:()=>CVF?2:CVU,splN:()=>SPN,shk:()=>SHK,spl:SPL,splV:()=>splV,sprGen:()=>sprGen,DY,inBattle:()=>UI.mode==='play'&&!!S&&!S.over,setHomeBg(img){homeBg=img},setMenuBg(img){menuBg=img;dirty=1},setMenuArt(k,img){menuArt[k]=img;dirty=1},setTreeArt(k,img){treeArt[k]=img;TART_VER++;TCACHE=null;dirty=1},setChestArt(k,img){chestArt[k]=img;dirty=1},shareInfo,shareCard,setHomeLogo(img){homeLogo=img},
   // 云存档拉回来后和本地合并：每关星数、肉鸽最佳都取大的，谁换手机都不丢。返回合并后的存档（拿去回传云端）
   mergeSave(r){
     if(r&&typeof r==='object'){
