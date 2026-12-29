@@ -117,7 +117,7 @@ function kit(){const out=[];
 const EZ={pop:1,ammo:['sugar']};
 const LV=[
  // 第一关是机枪关：swarm=虫群总数。按住屏幕连发，虫群清完后 Boss 登场（见 gunTick）
- // gun=这一关的专属难度（没写的用 GUNDEF）：cd0/cd1 出怪间隔（起步→末尾），n0/n1 每波几只（n1 不含），
+ // gun=这一关的专属难度（没写的用 GUNDEF）：hp 防线血量（没写就用 GUN.hp=10），cd0/cd1 出怪间隔（起步→末尾），n0/n1 每波几只（n1 不含），
  // fly0+fly1 飞虫基础速度，spdUp 每波提速（第 n 波速度×(1+n*spdUp)），pot/thorn 装甲虫和尖刺虫占的比例，hpMul 虫子血量倍率，pop 虫尸爆浆强度，
  // wk 是 Boss 血量/走速/吐虫频率，wk.wv 是 Boss 吐的虫按第几波的速度算
  {name:'虫群来袭',swarm:150,gun:{cd0:50,cd1:19,n0:5,n1:9,fly0:1.7,fly1:1.05,spdUp:.025,pot:.5,thorn:.72,hpMul:1.55,wk:{hp:3700,v:.11,rv:.19,iv:1.2,spawn:100,rspawn:60,add:4,radd:5,cap:16,wv:2,sacT:110}},pop:1,ammo:[],f:k=>{}},
@@ -162,7 +162,7 @@ function genLevel(i){
     const no=Math.floor((i-39)/10)+1,names=['无尽巨兽','熔岩巨兽','钢铁巨兽','暗影巨兽'];
     const swarm=190+Math.min(60,no*10),hpMul=1.8+Math.min(.6,no*.06);
     const wk={hp:6500+(no-1)*1200,v:.12,rv:.21,iv:1.25,spawn:Math.max(55,80-no*3),rspawn:Math.max(35,50-no*2),add:5,radd:6,cap:Math.min(24,20+Math.floor(no/3)),wv:Math.min(6,3+Math.floor(no/2)),sacT:Math.max(75,95-no*2)};
-    return {name:names[(no-1)%names.length],boss:1,pop:1,swarm,ammo:[],gun:{cd0:Math.max(36,44-no),cd1:Math.max(12,16-no),n0:6,n1:10,fly0:1.84+Math.min(.25,no*.015),fly1:1.08,spdUp:.03+Math.min(.015,no*.002),pot:.58,thorn:.68,hpMul,wk},f:k=>{}};
+    return {name:names[(no-1)%names.length],boss:1,pop:1,swarm,ammo:[],gun:{hp:10+Math.min(6,no),cd0:Math.max(36,44-no),cd1:Math.max(12,16-no),n0:6,n1:10,fly0:1.84+Math.min(.25,no*.015),fly1:1.08,spdUp:.03+Math.min(.015,no*.002),pot:.58,thorn:.68,hpMul,wk},f:k=>{}};
   }
   // 每 5 关（非 10 的倍数）：现在这种导弹 + 虚空之母 Boss 玩法
   if(N%5===0){
@@ -182,7 +182,9 @@ function genLevel(i){
   const pick=()=>pool[Math.floor(R()*pool.length)];
   const floors=1+Math.min(3,Math.floor(d/12)),waves=2+(d>=15?1:0),time=45,elite=Math.max(2,3-Math.floor(d/20));
   const hasHeal=d>=4,hasWard=d>=10;
-  return {name:INF_NAMES[i%INF_NAMES.length],time,elite,waves,pop:1,ammo:['sugar'],f:kk=>{
+  // 每波都要清掉整座岗楼：按塔的层数和支援植物的出现给够火箭弹，别让 2 波关卡一发根本清不完
+  const nAmmo=Math.min(5,2+floors+(d>=10?1:0));
+  return {name:INF_NAMES[i%INF_NAMES.length],time,elite,waves,pop:1,ammo:new Array(nAmmo).fill('sugar'),f:kk=>{
     const r=lvRng(i*977+31);
     // 主塔：一层层堆起来的岗楼；底下左右各一堆植物 + 炸药，方便一发连锁上去
     const tx=Math.round(360+(r()-.5)*50),base=690+r()*40;
@@ -228,7 +230,7 @@ function add(b,g){b.g=g;if(g.kind==='shot')b.collisionFilter.group=-1;Composite.
 function spawnT(t,x,y,st){const d=TG[t],o={density:.0005,friction:d.sh?.8:.6,restitution:.1};
   const b=st?Bodies.circle(x,y,d.r,{isStatic:true}):d.sh==='tri'?Bodies.polygon(x,y,3,d.r,{...o,angle:-2.618}):d.sh?Bodies.rectangle(x,y,d.w,d.h,o):Bodies.circle(x,y,d.r,o);return add(b,{kind:'target',t,hp:d.hp,max:d.hp,r:d.r})}
 function load(i,carry=[]){const lv=levelAt(i);build(lv.f,lv.ammo.concat(carry),i);S.pop=lv.pop;S.supply=carry.slice();const n=lv.swarm;
-  if(n){const g=lv.gun||{},wk=g.wk;S.gun={tot:n,left:n,cd:50,hold:null,bul:[],hp:GUN.hp,kt:0,fc:0,bt:0,wv:0,mt:null,me:null,lv:0,
+  if(n){const g=lv.gun||{},wk=g.wk;S.gun={tot:n,left:n,cd:50,hold:null,bul:[],hp:g.hp??GUN.hp,kt:0,fc:0,bt:0,wv:0,mt:null,me:null,lv:0,
     d:Object.assign({},GUNDEF,g,{wk:Object.assign({},GUNDEF.wk,wk)})}}}
 // 进入普通关卡时，把库存里的导弹全部装进弹药栏（只记在 S.supply，过关才真正从库存里扣）
 function takeSupply(i){
@@ -416,7 +418,7 @@ function magnet(b,ts){const v=b.velocity,sp=Math.hypot(v.x,v.y);if(sp<2)return;l
   const na=a+Math.max(-TURN,Math.min(TURN,da));Body.setVelocity(b,{x:Math.cos(na)*sp,y:Math.sin(na)*sp})}
 function tick(){
   Engine.update(engine,DT);let mts=null;S.t++;if(S.settle>0)S.settle--;
-  if(S.tm>0&&!S.over&&--S.tm<=0){say('时间到!',W/2,300,40,'#ff3b2e',1.6);finish(false);return}
+  if(S.tm>0&&!S.over&&--S.tm<=0){say('时间到!',W/2,300,40,'#ff3b2e',1.6);finish(false,'time');return}
   for(const s of booms.splice(0))if(!s.g.gone)boom(s);
   for(const b of dead){if(b.g.gone)continue;const g=b.g,{x,y}=b.position;kill(b);
     if(g.kind==='target'){const c=TG[g.t].j||TG[g.t].c;sfx('splat');if(S.gun){if(S.t-S.gun.kt>100)S.kills=0;S.gun.kt=S.t}S.kills++;S.score+=100*S.kills;grantCoins((COIN[g.t]||0)*(S.gun?gcOf(S.gun).m:1));
@@ -484,9 +486,9 @@ function tick(){
   if(S.boss)bossTick();
   if(!S.over){
     if(!targets().length&&!(S.boss&&S.boss.dying>0)&&(!S.gun||(S.gun.bs&&S.gun.bs.dead))){
-      if(S.wave+1<S.waves){if(++S.wt2>45){const p=S;say('第 '+(p.wave+2)+' 波来了!',W/2,300,40,'#ff8a3a',1.8);build(levelAt(p.lv).f,['sugar'],p.lv,p);return}}
+      if(S.wave+1<S.waves){if(++S.wt2>45){const p=S;say('第 '+(p.wave+2)+' 波来了!',W/2,300,40,'#ff8a3a',1.8);build(levelAt(p.lv).f,levelAt(p.lv).ammo,p.lv,p);return}}
       else if(++S.winT>45)finish(true)}
-    else if(S.state==='wait'){if(!burning)S.wt++;let mx=0;for(const b of bodies())if(!b.isStatic)mx=Math.max(mx,b.speed);S.calm=mx<.25&&!burning?S.calm+1:0;if((S.calm>50||S.wt>500)&&!(S.wave+1<S.waves))finish(false)}}
+    else if(S.state==='wait'){if(!burning)S.wt++;let mx=0;for(const b of bodies())if(!b.isStatic)mx=Math.max(mx,b.speed);S.calm=mx<.25&&!burning?S.calm+1:0;if((S.calm>50||S.wt>500)&&!S.ammo.length)finish(false)}}
   // 一次连爆炸掉十几株时别每杀一只就整份存档写一遍：一帧最多写一次
   if(coinDirty){coinDirty=false;put()}
 }
@@ -495,11 +497,18 @@ function tick(){
 // 手感都在这几个数上：r=火箭大小（普通火箭弹是 11），rate=几帧一发，spd=子弹速度，dmg=每发伤害，hp=防线能被撞几次
 const GUN={rate:4,spd:17,dmg:7,hp:10,r:6};
 // 仿捕鱼达人：炮台倍率越高，单发消耗的金币和击杀奖励都按倍率放大，子弹威力/射速也略强
+// 前 5 档是手调的，之后 ×20 起每档翻倍、没有上限（钱够就能一直往上加）
 const GCANNON=[{m:1,cost:0,dmg:7,rate:4,r:6},{m:2,cost:1,dmg:7,rate:4,r:6.8},{m:5,cost:3,dmg:7,rate:4,r:7.8},{m:10,cost:6,dmg:8,rate:4,r:8.8},{m:20,cost:12,dmg:9,rate:3,r:10}];
-const gcOf=g=>GCANNON[g.lv]||GCANNON[0];
-function gunStep(d){if(!S||!S.gun||S.over)return;const lv=Math.max(0,Math.min(GCANNON.length-1,S.gun.lv+d));if(lv===S.gun.lv)return;S.gun.lv=lv;const A=GCANNON[lv];say('炮台 ×'+A.m+'！'+(A.cost?'每发消耗 '+A.cost+' 金币':'免费开炮'),W/2,300,26,'#ffe14a',1.2)}
+function gcAt(lv){if(lv<GCANNON.length)return GCANNON[Math.max(0,lv)];
+  const m=20*Math.pow(2,lv-4);
+  return {m,cost:Math.floor(m*.6),dmg:Math.min(20,9+Math.floor((lv-4)*.5)),rate:3,r:Math.min(16,10+(lv-4)*.7)}}
+const gcOf=g=>gcAt(g.lv);
+const fmtN=n=>n>=1e8?((n/1e8).toFixed(1).replace(/\.0$/,''))+'亿':n>=1e4?((n/1e4).toFixed(1).replace(/\.0$/,''))+'万':''+n;
+function gunStep(d){if(!S||!S.gun||S.over)return;const lv=Math.max(0,S.gun.lv+d);if(lv===S.gun.lv)return;const A=gcAt(lv);
+  if(A.cost>0&&(save.coins|0)<A.cost){if(S.t-(S.gun.poorT||0)>45){S.gun.poorT=S.t;say('金币不足 每发需要 '+fmtN(A.cost)+' 金币',W/2,300,24,'#ff9d8a',1.1)}return}
+  S.gun.lv=lv;say('炮台 ×'+fmtN(A.m)+'！'+(A.cost?'每发消耗 '+fmtN(A.cost)+' 金币':'免费开炮'),W/2,300,26,'#ffe14a',1.2)}
 // 机枪关的默认难度（关卡的 gun 字段可逐项覆盖，将来做新机枪关或调某关难度只改关卡配置）
-const GUNDEF={cd0:75,cd1:30,n0:3,n1:7,fly0:1.1,fly1:.9,spdUp:0,pot:.3,thorn:.9,hpMul:1,
+const GUNDEF={hp:GUN.hp,cd0:75,cd1:30,n0:3,n1:7,fly0:1.1,fly1:.9,spdUp:0,pot:.3,thorn:.9,hpMul:1,
   wk:{hp:2400,v:.12,rv:.2,iv:1.3,spawn:160,rspawn:100,add:3,radd:4,cap:14,wv:0,sacT:150}};
 // 会飞的：不参与物理碰撞，每帧自己朝炮台飞。wv 是第几波，每波速度×(1+wv*spdUp)，越往后越快
 function mkFly(b,d,wv){b.collisionFilter.mask=0;b.g.fly={sp:(d.fly0+Math.random()*d.fly1)*(1+wv*d.spdUp),ph:Math.random()*6.28};return b}
@@ -530,7 +539,7 @@ function gunTick(){const g=S.gun,d=g.d,mx=OX+4,my=OY+2;if(S.over)return;
     Body.setVelocity(o,{x:dx/d*f.sp-dy/d*w,y:dy/d*f.sp+dx/d*w})}
   if(g.hold){const a=Math.atan2(g.hold.y-my,g.hold.x-mx);S.ang=a;let A=gcOf(g);
     // 金币不够当前档位：自动降到付得起的档位
-    if(A.cost>0&&(save.coins|0)<A.cost){let lv=g.lv;while(lv>0&&(save.coins|0)<GCANNON[lv].cost)lv--;g.lv=lv;A=GCANNON[lv];if(S.t-(g.poorT||0)>45){g.poorT=S.t;say('金币不足 炮台自动降到 ×'+A.m,W/2,300,24,'#ff9d8a',1.1)}}
+    if(A.cost>0&&(save.coins|0)<A.cost){let lv=g.lv;while(lv>0&&(save.coins|0)<gcAt(lv).cost)lv--;g.lv=lv;A=gcAt(lv);if(S.t-(g.poorT||0)>45){g.poorT=S.t;say('金币不足 炮台自动降到 ×'+fmtN(A.m),W/2,300,24,'#ff9d8a',1.1)}}
     if(S.t%A.rate===0){if(A.cost>0){save.coins=(save.coins|0)-A.cost;save.walletAt=Date.now();coinDirty=true}
       const c=Math.cos(a),s=Math.sin(a);g.bul.push({x:mx+c*38,y:my+s*38,vx:c*GUN.spd,vy:s*GUN.spd,dmg:A.dmg,r:A.r});g.fc++;sfx('shoot');S.fx.push({sp:1,x:mx+c*40,y:my+s*40,vx:c*4+(Math.random()-.5)*4,vy:s*4-2,life:.15,col:'#d8fbff'})}}
   for(let i=g.bul.length-1;i>=0;i--){const q=g.bul[i];q.x+=q.vx;q.y+=q.vy;let hit=q.x<-20||q.x>W+20||q.y<-20||q.y>G;
@@ -586,7 +595,7 @@ function bossTick(){const B=S.boss;B.tx+=(B.gx-B.tx)*.08;B.ty+=(B.gy-B.ty)*.08;i
   if(B.dying>0){B.dying--;if(B.dying%7===0){sfx('boom');const x=340+Math.random()*180,y=500+Math.random()*250,c=['#ff5ad0','#5af0e6','#fff06a','#7a52d6'][(B.dying/7)&3];goo(x,y,c,22,12);splat(x,y,30,c,1);puff(x,y,'#fff',8,5);S.fx.push({ring:1,x,y,life:.35,R:70});S.shake=.5;S.flash=.08;if(B.dying%21===0)lensFly(x,y,c,1)}if(!B.dying)B.dead=1;return}
   if(B.dead)return;
   for(const s of bodies())if(s.g.kind==='shot'&&!s.g.hit&&!s.g.gone&&Math.hypot(s.position.x-B.tx,s.position.y-B.ty)<B.sr){const {x,y}=s.position;kill(s);B.swat=14;puff(x,y,'#ff5ad0',10,4);chips(x,y,'#f4efe4',6);say('拍飞!',x,y-24,28,'#ff7ad8',.9);S.shake=.2}}
-function finish(win){S.over=true;S.win=win;if(!noSave)sfx(win?'win':'lose');const gn=S.gun,left=gn?Math.max(0,gn.hp):S.ammo.length,st=win?(gn?(left>=8?3:left>=4?2:1):(left>=2?3:left===1?2:1)):0;S.stars=st;if(win)S.score+=left*500;
+function finish(win,why=''){S.over=true;S.win=win;if(!noSave)sfx(win?'win':'lose');const gn=S.gun,left=gn?Math.max(0,gn.hp):S.ammo.length,st=win?(gn?(left>=8?3:left>=4?2:1):(left>=2?3:left===1?2:1)):0;S.stars=st;if(win)S.score+=left*500;
   // 肉鸽：漏掉几株就扣几点防线耐久，然后进入三选一；耐久归零本局结束
   if(S.rogue){const n=targets().length;RG.hp-=n;if(!n)RG.hp+=3;RG.score+=S.score;track('rg_wave',{stage:RG.stage,left:n,hp:Math.max(0,RG.hp),score:S.score});if(noSave)return;if(RG.hp<=0){track('rg_over',{stage:RG.stage,score:RG.score});save.rg=Math.max(save.rg||0,RG.stage);put();UI={mode:'rgover',t:0}}else UI={mode:'pick',t:0,left:n,cards:rgOffer()};return}
   // 带入的补给弹：过关才从库存里扣（失败、退出都不扣）
@@ -597,7 +606,7 @@ function finish(win){S.over=true;S.win=win;if(!noSave)sfx(win?'win':'lose');cons
   else track('lose',{lv:S.lv+1,left:targets().length,score:S.score,coin:S.coinGain|0});
   // 普通关过关先进「三选一宝箱」阶段（仍在 result 模式里），开完箱点「领取奖励」再切到结算
   if(win)UI={mode:'result',win,st,left,n:targets().length,t:0,used:S.supply?S.supply.length:0,stage:'chest',ct:0,cpick:-1,cphase:'pick',creward:null,ccoins:null,hint:0,cselT:0,copenT:0};
-  else UI={mode:'result',win,st,left,n:targets().length,t:0,used:S.supply?S.supply.length:0}}
+  else UI={mode:'result',win,why,st,left,n:targets().length,t:0,used:S.supply?S.supply.length:0}}
 let menuPage=0;const LV_PER=12;
 function menu(){TREE=null;UI={mode:'menu'};menuPage=Math.max(0,Math.floor(save.stars.filter(s=>s>0).length/LV_PER));track('page',{p:'menu'})}
 function home(){UI={mode:'home'};track('page',{p:'home'})}
@@ -1235,7 +1244,7 @@ function hudB(){WT();const sp=tsp();
     btn(38,y,66,46,'－','#e2c98f',()=>gunStep(-1),INK);
     btn(W-38-66,y,66,46,'＋','#e2c98f',()=>gunStep(1),INK);
     wrect(114,y,312,46,0,.5);ink('#3a2a24',2.2);
-    label('炮台 ×'+A.m+(A.cost?'  每发 -'+A.cost+' 金币':'  免费开炮'),W/2,y+30,20,A.cost&&(save.coins|0)<A.cost?'#ff9d8a':'#ffe14a',4);
+    label('炮台 ×'+fmtN(A.m)+(A.cost?'  每发 -'+fmtN(A.cost)+' 金币':'  免费开炮'),W/2,y+30,20,A.cost&&(save.coins|0)<A.cost?'#ff9d8a':'#ffe14a',4);
   }
   // 弹药栏：瞄准时点一下换弹
   if(S.ammo.length){wrect(TX-27,G+9,(S.ammo.length-1)*sp+54,54,81);ink('#3a2a24',2.2);
@@ -1253,7 +1262,7 @@ function hudT1(){ST();const wk=S.gun&&S.gun.bs;if(S.boss||wk){const f=bossF();wr
   const tip=curTip();if(tip){C.font='700 16px '+FONT;C.textAlign='center';const w=C.measureText(tip).width+30;wrect(W/2-w/2,50+TOFF,w,32,5);ink(PAPER);C.fillStyle=INK;C.fillText(tip,W/2,72+TOFF)}
   // 战斗数据条（虫群/植物、防线、得分）：从底部挪到顶栏下面，字更大、深色底加金边更醒目
   if(UI.mode==='play'){
-    const P=[];if(S.gun)P.push(['虫群 '+(S.gun.left+targets().length),'#fff2b8'],['防线 '+Math.max(0,S.gun.hp),'#ff9d8a']);else{P.push(['植物 '+targets().length,'#fff2b8']);if(S.rogue)P.push(['防线 '+RG.hp,'#ff9d8a'])}
+    const P=[];if(S.gun)P.push(['虫群 '+(S.gun.left+targets().length),'#fff2b8']);else{P.push(['植物 '+targets().length,'#fff2b8']);if(S.rogue)P.push(['防线 '+RG.hp,'#ff9d8a'])}
     if(S.tm>0){const sc=Math.ceil(S.tm/60);P.push(['时间 '+sc,sc<=10?'#ff6a5a':'#fff2b8'])}
     P.push(['得分 '+S.score,'#ffe14a']);
     const fs=21;C.font='700 '+fs+'px '+FONT;C.textAlign='left';let tw=0;const ws=P.map(p=>{const w=C.measureText(p[0]).width;tw+=w;return w});const gap=16;tw+=gap*(P.length-1);
@@ -1261,6 +1270,12 @@ function hudT1(){ST();const wk=S.gun&&S.gun.bs;if(S.boss||wk){const f=bossF();wr
     C.beginPath();C.moveTo(px+pr,py);C.lineTo(px+pw-pr,py);C.quadraticCurveTo(px+pw,py,px+pw,py+pr);C.lineTo(px+pw,py+ph-pr);C.quadraticCurveTo(px+pw,py+ph,px+pw-pr,py+ph);C.lineTo(px+pr,py+ph);C.quadraticCurveTo(px,py+ph,px,py+ph-pr);C.lineTo(px,py+pr);C.quadraticCurveTo(px,py,px+pr,py);C.closePath();
     C.fillStyle='rgba(23,17,15,.58)';C.fill();C.strokeStyle='rgba(255,225,130,.55)';C.lineWidth=1.8;C.stroke();
     let x=px+15;for(let i=0;i<P.length;i++){label(P[i][0],x,py+ph/2+7.5,fs,P[i][1],5,'left');x+=ws[i]+gap}
+    // 机枪关：自己的血量画成血条（每格 1 点），在数据条下面、Boss 血条上面
+    if(S.gun){const hp=Math.max(0,S.gun.hp),mx=S.gun.d.hp||GUN.hp,f=Math.min(1,hp/mx),bx=W/2-120,by=132+TOFF,bw=240,bh=18;
+      wrect(bx-3,by-3,bw+6,bh+6,91,.6);ink('#2a1444',2.2);
+      if(f>0){wrect(bx,by,bw*f,bh,92,.4);C.fillStyle=hp<=mx*.25?'#ff3b4a':hp<=mx*.5?'#ffb03a':'#4be07a';C.fill()}
+      C.fillStyle='rgba(23,17,15,.55)';for(let i=1;i<mx;i++){const sx=bx+bw*i/mx;C.fillRect(sx-1,by+1,2,bh-2)}
+      label('防线 '+hp+'/'+mx,W/2,by+bh/2+5.5,14,LITE,5)}
   }}
 // 顶栏按钮 + 关卡名（按钮每帧都要登记点击区域，画不画看内容变没变）
 const topOn=()=>S&&UI.mode!=='menu'&&UI.mode!=='home'&&UI.mode!=='about'&&UI.mode!=='shop';
@@ -1981,7 +1996,7 @@ function drawUI(){C=ctx;ST();BTN=[];const CY=DY/2;
        label(gt,W/2,cy+144,15+(cb&&cb.pulse?cb.pulse*.5:0),'#f2d23a',4)}}
       btn(W/2-170,cy+160,160,52,'再打一次','#77787f',()=>startLevel(S.lv),LITE);
       btn(W/2+10,cy+160,160,52,'下一关','#c22a2a',()=>startLevel(S.lv+1),LITE);shareBtn(W/2-170,cy+228,340,'分享给好友 · 炫耀一下')}
-    else{label(S.gun?'防线失守':'导弹打光了',W/2,cy,44,'#e0602a',8);label(S.gun?'炮台被冲垮了，按住别松手，再来一次':'还有 '+UI.n+' 株植物没消灭，换个打法试试',W/2,cy+56,17,LITE);
+    else{const to=UI.why==='time';label(S.gun?'防线失守':to?'时间用完了':'导弹打光了',W/2,cy,44,'#e0602a',8);label(S.gun?'炮台被冲垮了，按住别松手，再来一次':to?'还有 '+UI.n+' 株植物没消灭，抓紧时间再来一次':'还有 '+UI.n+' 株植物没消灭，换个打法试试',W/2,cy+56,17,LITE);
       label('本局金币 +'+(S.coinGain|0)+(UI.used?'   · 补给弹未扣除':''),W/2,cy+82,15,'#f2d23a',4);
       btn(W/2-170,cy+100,160,52,'关卡','#77787f',menu,LITE);btn(W/2+10,cy+100,160,52,'重来','#c22a2a',()=>startLevel(S.lv),LITE);shareBtn(W/2-170,cy+168,340,'找好友帮忙过关')}if(UI.win&&UI.cburst)coinFxStep(UI.cburst,cy);}}
 function setBtn(x){btn(x,TB.y,70,TB.h,'设置',PAPER,()=>{SET={}})}
