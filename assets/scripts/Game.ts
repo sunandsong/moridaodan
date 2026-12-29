@@ -7,6 +7,7 @@ import { EDITOR } from 'cc/env';
 import { createGame } from './GameCore';
 import { Cloud } from './Cloud';
 import { Track } from './Track';
+import { WechatAds } from './WechatAds';
 
 const { ccclass } = _decorator;
 
@@ -21,7 +22,7 @@ const H = 960;
 const MOBILE_SCALE = 1;
 const SCALE = sys.isMobile ? MOBILE_SCALE : 2;
 /** 版本号：显示在首页公司名后面。每次上传微信前改成这次的版本号 */
-const VERSION = '1.0.71';
+const VERSION = '1.0.72';
 /** 左上角显示帧率和每帧耗时（查卡顿用），正式发布前改成 false */
 const SHOW_FPS = false;
 /** 汁液图层用显卡画（RenderTexture 印章）。手机上如果汁液显示不对，改成 false 退回 2D 画布 + 上传的老办法 */
@@ -48,6 +49,7 @@ const wxApi = (): any => (globalThis as any).wx;
 @ccclass('Game')
 export class Game extends Component {
     private game: any = null;
+    private ads?: WechatAds;
     private canvasEl: HTMLCanvasElement = null!;
     private tex: Texture2D = null!;
     /** 主画布、汁液图层的精灵：空着的时候关掉，手机 GPU 少混合一整屏透明像素 */
@@ -135,8 +137,11 @@ export class Game extends Component {
         cv.height = this.gh * SCALE;
         this.canvasEl = cv;
 
+        const wx = wxApi();
+        if (wx) this.ads = new WechatAds(wx, this.gh);
         this.game = createGame({
             canvas: cv,
+            ads: this.ads,
             scale: SCALE,
             height: this.gh,
             version: VERSION,
@@ -154,7 +159,7 @@ export class Game extends Component {
             },
             vibrate: (t: string) => this.vibrate(t),
             // 结算界面的分享按钮（只在微信里有）
-            share: (globalThis as any).wx?.shareAppMessage ? () => (globalThis as any).wx.shareAppMessage(this.shareMsg()) : undefined,
+            share: wx?.shareAppMessage ? () => wx.shareAppMessage(this.shareMsg()) : undefined,
             // 音效：同一个声音 60 毫秒内只响一次，免得一帧里几十只虫子同时死把喇叭炸了
             sfx: (n: string) => {
                 if (VIB[n]) this.vibrate(VIB[n]);
@@ -396,6 +401,7 @@ export class Game extends Component {
     }
 
     onDestroy() {
+        this.ads?.destroy();
         input.off(Input.EventType.TOUCH_START, this.onDown, this);
         input.off(Input.EventType.TOUCH_MOVE, this.onMove, this);
         input.off(Input.EventType.TOUCH_END, this.onUp, this);

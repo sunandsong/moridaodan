@@ -242,7 +242,21 @@ function takeSupply(i){
   for(const [t] of SHOP.slice().reverse())if((save.stock[t]|0)>0)return [t];
   return [];
 }
-function startLevel(i){const carry=takeSupply(i);load(i,carry);track('enter',{lv:i+1});if(carry.length)say('补给弹 +'+carry.length+' 已装入弹药栏',W/2,300,26,'#ffe14a',1.5)}
+// 仅玩家主动开局时询问，首页预建第一关和肉鸽换波都不走广告。
+function beforeBattle(begin){
+  if(!host.ads)return begin();
+  host.ads.beforeStart(coins=>{
+    BTN=[];begin();
+    if(coins>0){
+      grantCoins(coins);put();coinDirty=false;
+      say('开局补给 +'+coins+' 金币',W/2,238,26,'#ffe14a',1.5);
+    }
+  });
+}
+function startLevel(i){beforeBattle(()=>{
+  const carry=takeSupply(i);load(i,carry);track('enter',{lv:i+1});
+  if(carry.length)say('补给弹 +'+carry.length+' 已装入弹药栏',W/2,300,26,'#ffe14a',1.5);
+})}
 function build(f,ammo,i=-1,prev=null){
   engine=Engine.create();engine.positionIterations=10;engine.velocityIterations=8;
   Events.on(engine,'collisionStart',onCol);
@@ -654,7 +668,9 @@ function genStage(n,R){if(n%10===0)return k=>{k.boss(Math.min(3,n/10));k.pile(30
       tr?k.B('tnt',x,top,26,26):R()<.35?k.B(R()<.5?'tnt':'oil',x,top,26,26):k.T(R()<.3?'pod':pick(),x,top)}
     else{k.S(x,y,sm?150:200);let t=k.house(x,y,mat(),pick(),70);if(i<2&&n>2&&R()<.5)t=k.house(x,t,mat(),pick(),70);k.T('bud',x-br-2,t);k.T('bud',x+br+2,t);
       if(!sm){k.T('bud',x-78,y);tr||R()<.5?k.B(tr||R()<.5?'tnt':'oil',x+74,y,26,26):k.T('bud',x+78,y)}}})}}
-function rgStart(){RG={stage:1,hp:30,deck:['sugar','sugar','sugar','sugar','chili','melon'],rad:1.15,dmg:1,corpse:1,score:0,seed:(Date.now()%1e6)|1,got:{}};track('rg_start',{});rgLoad()}
+function rgStart(){beforeBattle(()=>{
+  RG={stage:1,hp:30,deck:['sugar','sugar','sugar','sugar','chili','melon'],rad:1.15,dmg:1,corpse:1,score:0,seed:(Date.now()%1e6)|1,got:{}};track('rg_start',{});rgLoad()
+})}
 function rgLoad(){build(genStage(RG.stage,rgRnd(RG.seed+RG.stage*7919)),RG.deck);S.rogue=1;S.settle=90}
 function rgOffer(){const r=rgRnd(RG.seed+RG.stage*104729+1),pool=UPG.filter(u=>!(u.once&&RG.got[u.id])&&!(u.ammo&&RG.deck.length>=9)),out=[];while(out.length<3&&pool.length)out.push(pool.splice(r()*pool.length|0,1)[0]);return out}
 // 每过两波自动补给 1 枚火箭弹，跟上尸潮变多的速度
@@ -665,7 +681,7 @@ function pull(){const d=S.drag;if(!d)return null;
   let dx=d.x-d.sx,dy=d.y-d.sy;const l=Math.hypot(dx,dy);if(l>PMAX){dx*=PMAX/l;dy*=PMAX/l}
   // （原来往下拉不能让弹药低于地面——弹弓时代的限制，炮台不需要，而且它让往高处打的力度只剩八成，最上层打不到）
   return {dx,dy,l:Math.hypot(dx,dy)}}
-function down(x,y){dirty=1;
+function down(x,y){if(host.ads?.busy)return;dirty=1;
   // 选关页（赤霞藤梯）：按住空白处可以上下拖动巨藤
   if(UI.mode==='menu'&&(menuBg||treeArt.bg_sky)){if(uiTap(x,y))return;if(TREE){TREE.drag={sx:x,sy:y,sc:TREE.cam,py:y,pt:performance.now(),v:0,moved:0};TREE.tgt=TREE.cam}return}
   if(uiTap(x,y))return;y-=DY;if(!S||S.over||UI.mode!=='play')return;
@@ -675,11 +691,12 @@ function down(x,y){dirty=1;
   if(S.state==='aim'&&S.ammo.length)S.drag=CFG.line&&inPad(x,y)?{sx:PAX,sy:PAY,x,y,pad:1}:{sx:x,sy:y,x,y};else if(S.state==='fly')tap(x,y)}
 const inP=(x,y)=>{const b=PRESS,yy=y-(b.oy||0);return x>=b.x&&x<=b.x+b.w&&yy>=b.y&&yy<=b.y+b.h};
 function move(x,y){
+  if(host.ads?.busy)return;
   if(UI.mode==='menu'&&(menuBg||treeArt.bg_sky)&&TREE&&TREE.drag){const d=TREE.drag,dy=y-d.sy;d.moved=Math.max(d.moved,Math.abs(dy));
     const now=performance.now(),dt=Math.max(8,now-d.pt),vy=(y-d.py)/dt;d.v=Math.max(-3,Math.min(3,d.v*.55+vy*.45));d.py=y;d.pt=now;
     const cap=(Math.max(save.stars.filter(s=>s>0).length,30)+120)*T_STEP;TREE.tgt=Math.max(0,Math.min(cap,d.sc+dy));dirty=1;return}
   if(PRESS){const v=inP(x,y);if(v!==PRESS.in){PRESS.in=v;dirty=1}return}if(SET){if(SET.drag){slideTo(x);dirty=1}return}y-=DY;if(S&&S.gun&&S.gun.hold)S.gun.hold={x,y};if(S&&S.drag){const d=S.drag;d.x=x;d.y=y;(d.h||(d.h=[])).push([performance.now(),x,y]);if(d.h.length>20)d.h.shift()}}
-function up(){if(PRESS){const b=PRESS;PRESS=null;dirty=1;if(b.in)b.fn();return}if(SET){SET.drag=null;return}
+function up(){if(host.ads?.busy)return;if(PRESS){const b=PRESS;PRESS=null;dirty=1;if(b.in)b.fn();return}if(SET){SET.drag=null;return}
   if(UI.mode==='menu'&&(menuBg||treeArt.bg_sky)&&TREE&&TREE.drag){const d=TREE.drag;TREE.drag=null;dirty=1;
     if(d.moved<10&&TREE.vis){const hit=TREE.vis.find(([n,x,y,r])=>Math.hypot(x-d.sx,y-d.sy)<r);
       if(hit&&hit[0]<=save.stars.filter(s=>s>0).length+1)startLevel(hit[0]-1)}
@@ -1899,6 +1916,7 @@ function drawChestStage(){
   }
 }
 
+const ABOUT_Y=522,ABOUT_H=54,HOME_AD_TOP=DY/2+ABOUT_Y+ABOUT_H+40;
 function drawUI(){C=ctx;ST();BTN=[];const CY=DY/2;
   if(!NATIVE){if(S&&UI.mode!=='shop'&&!((UI.mode==='home'||UI.mode==='about')&&homeBg))hudB();ST();if(topOn())hudT0()}
   // 首页：背景图由 Game.ts 加载后通过 setHomeBg 传进来；图还没到（或加载失败）就用停住的第一关场景垫底
@@ -1907,9 +1925,10 @@ function drawUI(){C=ctx;ST();BTN=[];const CY=DY/2;
     else {C.save();C.translate(W/2,310);C.rotate(-.04+Math.sin(T*1.5)*.012);label('植物来了',0,0,84,'#e0602a',14);C.restore()}
     label('外星植物入侵 · 守住最后一道防线',W/2,homeLogo?376:362,18,LITE,5);
     btn(W/2-150,444,300,58,'开始游戏','#c22a2a',menu,LITE);
-    btn(W/2-150,522,300,54,'关于我们',PAPER,()=>{UI={mode:'about'};track('page',{p:'about'})});
-    label('已通关 '+open+' 关    ★ '+stars,W/2,650,15,'#f2d23a',4);
-    if(save.rg)label('肉鸽最佳 第 '+save.rg+' 波',W/2,674,14,'#f2d23a',4);
+    btn(W/2-150,ABOUT_Y,300,ABOUT_H,'关于我们',PAPER,()=>{UI={mode:'about'};track('page',{p:'about'})});
+    const progressY=host.ads?.bannerBottom?host.ads.bannerBottom-CY+38:650;
+    label('已通关 '+open+' 关    ★ '+stars,W/2,progressY,15,'#f2d23a',4);
+    if(save.rg)label('肉鸽最佳 第 '+save.rg+' 波',W/2,progressY+24,14,'#f2d23a',4);
     label(CORP+(host.version?'  v'+host.version:''),W/2,940+CY,14,LITE,4)}
   else if(UI.mode==='shop'){dim(.9);ST(CY);BTN=[];if(UI.msgT>0)UI.msgT-=1/60;if(UI.buyT>0)UI.buyT-=1/60;if(UI.errT>0)UI.errT-=1/60;if(UI.deltaT>0)UI.deltaT-=1/60;
     const rr=(x,y,w,h,r)=>{C.beginPath();C.moveTo(x+r,y);C.lineTo(x+w-r,y);C.quadraticCurveTo(x+w,y,x+w,y+r);C.lineTo(x+w,y+h-r);C.quadraticCurveTo(x+w,y+h,x+w-r,y+h);C.lineTo(x+r,y+h);C.quadraticCurveTo(x,y+h,x,y+h-r);C.lineTo(x,y+r);C.quadraticCurveTo(x,y,x+r,y);C.closePath()};
@@ -2048,6 +2067,7 @@ function holdTick(kind){
   if(cf.textT>0){const pl=cf.pulse?cf.pulse*.012:0,pop=hEaseBack(hClamp(cf.textT/12));pushChestLbl(cf,pop*(1+pl),G.txtX,G.walletY)}
 }
 function draw(){const sig=UI.mode+'|'+(UI.copied||'')+'|'+save.stars.join()+'|'+(save.rg||0)+'|'+(homeBg?1:0)+'|'+(SET?1:0)+JSON.stringify(CFG)+'|'+(save.coins|0)+'|'+stockN()+'|'+(menuBg?1:0)+(treeArt.bg_sky?1:0)+Object.keys(menuArt).length+'|'+(UI.mode==='menu'&&(menuBg||treeArt.bg_sky)&&TREE?Math.round(TREE.cam*100):'');
+  host.ads?.setPage(UI.mode,HOME_AD_TOP);
   if((UI.mode==='menu'||UI.mode==='about')&&sig===lastSig&&!dirty){CVF=0;return false}
   const hk=holdKind();
   if(hk&&lastHold===hk){lastSig=sig;dirty=0;CVU=0;CVF=1;holdTick(hk);return true}
